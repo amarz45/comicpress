@@ -106,3 +106,147 @@ TEST(StretchImageContrast, DoesNotStretchBeyondMaxFactor) {
 
     EXPECT_EQ(read_pixels(result), input);
 }
+
+TEST(PrepareSpreadPages, ActionNoneNonSpreadRemainsUnchanged) {
+    const auto input = std::vector<unsigned char>{
+        1, 2,
+        3, 4,
+        5, 6,
+    };
+    const auto img = vimage_from_greyscale_pixels(input, 2, 3);
+
+    auto settings = ProcessingSettings{};
+    settings.page_width = 100;
+    settings.page_height = 200;
+    settings.double_page_spread_action = DoublePageSpreadActions::NONE;
+    settings.remove_spine = false;
+
+    const auto result = prepare_spread_pages(img, settings, 1.2);
+
+    ASSERT_EQ(result.size(), 1u);
+    EXPECT_EQ(result[0].width(), 2);
+    EXPECT_EQ(result[0].height(), 3);
+    EXPECT_EQ(read_pixels(result[0]), input);
+}
+
+TEST(PrepareSpreadPages, ActionNoneSpreadRemainsUnchanged) {
+    const auto input = std::vector<unsigned char>{
+        1, 2, 3,
+        4, 5, 6,
+    };
+    const auto img = vimage_from_greyscale_pixels(input, 3, 2);
+
+    auto settings = ProcessingSettings{};
+    settings.page_width = 100;
+    settings.page_height = 200;
+    settings.double_page_spread_action = DoublePageSpreadActions::NONE;
+    settings.remove_spine = false;
+
+    const auto result = prepare_spread_pages(img, settings, 1.2);
+
+    ASSERT_EQ(result.size(), 1u);
+    EXPECT_EQ(result[0].width(), 3);
+    EXPECT_EQ(result[0].height(), 2);
+    EXPECT_EQ(read_pixels(result[0]), input);
+}
+
+TEST(PrepareSpreadPages, ActionBothBelowThresholdRemainsUnchanged) {
+    // Aspect ratio = 2 / 3 < 1.2.
+    const auto input = std::vector<unsigned char>{
+        1, 2,
+        3, 4,
+        5, 6,
+    };
+    const auto img = vimage_from_greyscale_pixels(input, 2, 3);
+
+    auto settings = ProcessingSettings{};
+    settings.page_width = 100;
+    settings.page_height = 200;
+    settings.double_page_spread_action = DoublePageSpreadActions::BOTH;
+    settings.remove_spine = false;
+
+    const auto result = prepare_spread_pages(img, settings, 1.2);
+
+    ASSERT_EQ(result.size(), 1u);
+    EXPECT_EQ(result[0].width(), 2);
+    EXPECT_EQ(result[0].height(), 3);
+    EXPECT_EQ(read_pixels(result[0]), input);
+}
+
+TEST(PrepareSpreadPages, LandscapeDisplayRemainsUnchanged) {
+    // Aspect ratio = 3 / 2 > 1.2, but target display is landscape.
+    const auto input = std::vector<unsigned char>{
+        1, 2, 3,
+        4, 5, 6,
+    };
+    const auto img = vimage_from_greyscale_pixels(input, 3, 2);
+
+    auto settings = ProcessingSettings{};
+    settings.page_width = 200;
+    settings.page_height = 100;
+    settings.double_page_spread_action = DoublePageSpreadActions::ROTATE;
+    settings.remove_spine = false;
+
+    const auto result = prepare_spread_pages(img, settings, 1.2);
+
+    ASSERT_EQ(result.size(), 1u);
+    EXPECT_EQ(result[0].width(), 3);
+    EXPECT_EQ(result[0].height(), 2);
+    EXPECT_EQ(read_pixels(result[0]), input);
+}
+
+TEST(PrepareSpreadPages, RotatesClockwiseWhenSpread) {
+    // Aspect ratio = 3 / 2 > 1.2.
+    const auto input = std::vector<unsigned char>{
+        1, 2, 3,
+        4, 5, 6,
+    };
+    const auto expected = std::vector<unsigned char>{
+        4, 1,
+        5, 2,
+        6, 3,
+    };
+    const auto img = vimage_from_greyscale_pixels(input, 3, 2);
+
+    auto settings = ProcessingSettings{};
+    settings.page_width = 100;
+    settings.page_height = 200;
+    settings.double_page_spread_action = DoublePageSpreadActions::ROTATE;
+    settings.rotation_direction = RotationDirection::CLOCKWISE;
+    settings.remove_spine = false;
+
+    const auto result = prepare_spread_pages(img, settings, 1.2);
+
+    ASSERT_EQ(result.size(), 1u);
+    EXPECT_EQ(result[0].width(), 2);
+    EXPECT_EQ(result[0].height(), 3);
+    EXPECT_EQ(read_pixels(result[0]), expected);
+}
+
+TEST(PrepareSpreadPages, RotatesCounterclockwiseWhenSpread) {
+    // Aspect ratio = 3 / 2 > 1.2.
+    const auto input = std::vector<unsigned char>{
+        1, 2, 3,
+        4, 5, 6,
+    };
+    const auto expected = std::vector<unsigned char>{
+        3, 6,
+        2, 5,
+        1, 4,
+    };
+    const auto img = vimage_from_greyscale_pixels(input, 3, 2);
+
+    auto settings = ProcessingSettings{};
+    settings.page_width = 100;
+    settings.page_height = 200;
+    settings.double_page_spread_action = DoublePageSpreadActions::ROTATE;
+    settings.rotation_direction = RotationDirection::COUNTERCLOCKWISE;
+    settings.remove_spine = false;
+
+    const auto result = prepare_spread_pages(img, settings, 1.2);
+
+    ASSERT_EQ(result.size(), 1u);
+    EXPECT_EQ(result[0].width(), 2);
+    EXPECT_EQ(result[0].height(), 3);
+    EXPECT_EQ(read_pixels(result[0]), expected);
+}

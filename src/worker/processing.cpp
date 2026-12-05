@@ -643,16 +643,13 @@ bool is_uniform_column(const vips::VImage &img, int col, double threshold) {
 
 vips::VImage
 rotate_image(const vips::VImage &img, RotationDirection rotation_direction) {
-    double angle = 0.0;
     switch (rotation_direction) {
     case RotationDirection::CLOCKWISE:
-        angle = 90.0;
-        break;
+        return img.rot90();
     case RotationDirection::COUNTERCLOCKWISE:
-        angle = -90.0;
-        break;
+        return img.rot270();
     }
-    return img.rotate(angle);
+    std::abort();
 }
 
 SplitImage split_image(const vips::VImage &img) {

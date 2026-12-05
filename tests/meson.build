@@ -1,5 +1,6 @@
 tests = {
     'task': [io_dep],
+    'processing': [worker_dep],
 }
 
 foreach name, deps : tests

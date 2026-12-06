@@ -39,6 +39,13 @@ std::vector<unsigned char> read_pixels(const vips::VImage &img) {
     std::ranges::copy(std::span(data, size), out.begin());
     return out;
 }
+
+vips::VImage
+scale_to_fit(const vips::VImage &img, int target_width, int target_height) {
+    return scale_image(
+        img, target_width, target_height, VIPS_KERNEL_NEAREST, false
+    );
+}
 } // namespace
 
 TEST(StretchImageContrast, FullRangeRemainsUnchanged) {
@@ -249,4 +256,97 @@ TEST(PrepareSpreadPages, RotatesCounterclockwiseWhenSpread) {
     EXPECT_EQ(result[0].width(), 2);
     EXPECT_EQ(result[0].height(), 3);
     EXPECT_EQ(read_pixels(result[0]), expected);
+}
+
+TEST(ScaleImage, SameDimensionsRemainsUnchanged) {
+    const auto input = std::vector<unsigned char>{
+        10, 20,
+        30, 40,
+        50, 60,
+    };
+    const auto img = vimage_from_greyscale_pixels(input, 2, 3);
+
+    const auto result = scale_to_fit(img, 2, 3);
+
+    EXPECT_EQ(result.width(), 2);
+    EXPECT_EQ(result.height(), 3);
+    EXPECT_EQ(read_pixels(result), input);
+}
+
+TEST(ScaleImage, ScalesUpWithSameAspectRatio) {
+    const auto img = vips::VImage::black(100, 150);
+
+    const auto result = scale_to_fit(img, 200, 300);
+
+    EXPECT_EQ(result.width(), 200);
+    EXPECT_EQ(result.height(), 300);
+}
+
+TEST(ScaleImage, ScalesDownWithSameAspectRatio) {
+    const auto img = vips::VImage::black(200, 300);
+
+    const auto result = scale_to_fit(img, 100, 150);
+
+    EXPECT_EQ(result.width(), 100);
+    EXPECT_EQ(result.height(), 150);
+}
+
+TEST(ScaleImage, ScalesUpLimitedByWidth) {
+    // Width ratio = 2, height ratio = 4.
+    const auto img = vips::VImage::black(100, 50);
+
+    const auto result = scale_to_fit(img, 200, 200);
+
+    EXPECT_EQ(result.width(), 200);
+    EXPECT_EQ(result.height(), 100);
+}
+
+TEST(ScaleImage, ScalesUpLimitedByHeight) {
+    // Width ratio = 4, height ratio = 2.
+    const auto img = vips::VImage::black(50, 100);
+
+    const auto result = scale_to_fit(img, 200, 200);
+
+    EXPECT_EQ(result.width(), 100);
+    EXPECT_EQ(result.height(), 200);
+}
+
+TEST(ScaleImage, ScalesDownLimitedByWidth) {
+    // Width ratio = 0.25, height ratio = 0.5.
+    const auto img = vips::VImage::black(400, 200);
+
+    const auto result = scale_to_fit(img, 100, 100);
+
+    EXPECT_EQ(result.width(), 100);
+    EXPECT_EQ(result.height(), 50);
+}
+
+TEST(ScaleImage, ScalesDownLimitedByHeight) {
+    // Width ratio = 0.5, height ratio = 0.25.
+    const auto img = vips::VImage::black(200, 400);
+
+    const auto result = scale_to_fit(img, 100, 100);
+
+    EXPECT_EQ(result.width(), 50);
+    EXPECT_EQ(result.height(), 100);
+}
+
+TEST(ScaleImage, ScalesDownWhenWiderButShorter) {
+    // Width ratio = 0.5, height ratio = 2.
+    const auto img = vips::VImage::black(400, 100);
+
+    const auto result = scale_to_fit(img, 200, 200);
+
+    EXPECT_EQ(result.width(), 200);
+    EXPECT_EQ(result.height(), 50);
+}
+
+TEST(ScaleImage, ScalesDownWhenNarrowerButTaller) {
+    // Width ratio = 2, height ratio = 0.5.
+    const auto img = vips::VImage::black(100, 400);
+
+    const auto result = scale_to_fit(img, 200, 200);
+
+    EXPECT_EQ(result.width(), 50);
+    EXPECT_EQ(result.height(), 200);
 }

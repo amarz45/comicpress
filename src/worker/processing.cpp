@@ -68,16 +68,6 @@ static vips::VImage
 rotate_image(const vips::VImage &img, RotationDirection rotation_direction);
 static SplitImage split_image(const vips::VImage &img);
 
-static vips::VImage scale_image(
-    vips::VImage img,
-    double source_width,
-    double source_height,
-    double target_width,
-    double target_height,
-    VipsKernel resampler,
-    bool linear_resample
-);
-
 #if defined(PDF_ENABLED)
 const auto PDF_DEFAULT_RENDER_FLAGS = FPDF_ANNOT | FPDF_NO_NATIVETEXT;
 
@@ -297,8 +287,6 @@ vips::VImage prepare_output_image(
     if (settings.scale_pages) {
         img = scale_image(
             img,
-            img.width(),
-            img.height(),
             settings.page_width,
             settings.page_height,
             settings.page_resampler,
@@ -665,16 +653,14 @@ SplitImage split_image(const vips::VImage &img) {
 
 vips::VImage scale_image(
     vips::VImage img,
-    double source_width,
-    double source_height,
     double target_width,
     double target_height,
     VipsKernel resampler,
     bool linear_resample
 ) {
     const auto gap = 0.0;
-    const auto width_ratio = target_width / source_width;
-    const auto height_ratio = target_height / source_height;
+    const auto width_ratio = target_width / img.width();
+    const auto height_ratio = target_height / img.height();
     const double scale = std::min(width_ratio, height_ratio);
 
     if (!linear_resample) {

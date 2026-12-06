@@ -2,11 +2,15 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <filesystem>
 #include <format>
+#include <functional>
 #include <numeric>
+#include <random>
 #include <ranges>
 #include <set>
 #include <span>
+#include <string>
 #include <vector>
 #include <vips/vips8>
 
@@ -17,6 +21,9 @@ class VipsEnvironment : public ::testing::Environment {
   public:
     void SetUp() override {
         ASSERT_EQ(VIPS_INIT("processing_test"), 0);
+        // Stop the operation cache from holding loaded files open, so that
+        // temporary output directories can be deleted on Windows.
+        vips_cache_set_max_files(0);
     }
 
     void TearDown() override {
@@ -59,6 +66,17 @@ vips::VImage full_range_gradient() {
     auto pixels = std::vector<unsigned char>(256);
     std::ranges::iota(pixels, static_cast<unsigned char>(0));
     return vimage_from_greyscale_pixels(pixels, 16, 16);
+}
+
+// A solid sRGB image of the given colour.
+vips::VImage solid_srgb(int width, int height, const std::vector<double> &rgb) {
+    return vips::VImage::black(width, height)
+        .new_from_image(rgb)
+        .copy(
+            vips::VImage::option()->set(
+                "interpretation", VIPS_INTERPRETATION_sRGB
+            )
+        );
 }
 
 vips::VImage
@@ -481,3 +499,179 @@ TEST(PrepareOutputImage, QuantizesBeforeStretchingContrast) {
     EXPECT_EQ(result.min(), 0.0);
     EXPECT_EQ(result.max(), 255.0);
 }
+
+class ProcessInputPage : public ::testing::Test {
+  protected:
+    void SetUp() override {
+        output_dir_
+            = std::filesystem::temp_directory_path()
+            / std::format("comicpress_test_{:x}", std::random_device{}());
+        std::filesystem::create_directories(output_dir_);
+    }
+
+    void TearDown() override {
+        std::filesystem::remove_all(output_dir_);
+    }
+
+    PageTask make_task() const {
+        auto task = PageTask{};
+        task.output_dir = output_dir_;
+        task.output_base_name = "page";
+        task.processing_settings.image_format = ImageFormat::PNG;
+        return task;
+    }
+
+    void process(const vips::VImage &img, const PageTask &task) {
+        process_input_page(img, task, logger_);
+    }
+
+    vips::VImage load_output(const std::string &file_name) const {
+        return vips::VImage::new_from_file(
+            (output_dir_ / file_name).string().c_str()
+        );
+    }
+
+    std::filesystem::path output_dir_;
+    std::vector<std::string> log_messages_;
+
+  private:
+    std::function<void(const std::string &)> logger_
+        = [this](const std::string &message) {
+              log_messages_.push_back(message);
+          };
+};
+
+TEST_F(ProcessInputPage, WritesToNestedPath) {
+    auto task = make_task();
+    task.output_base_name = "chapter 1/page";
+
+    process(vips::VImage::black(8, 8), task);
+
+    EXPECT_TRUE(std::filesystem::exists(output_dir_ / "chapter 1/page.png"));
+    EXPECT_EQ(log_messages_, std::vector<std::string>{});
+}
+
+TEST_F(ProcessInputPage, StretchesGreyscalePage) {
+    const auto img
+        = solid_srgb(8, 4, {50, 50, 50})
+              .join(solid_srgb(8, 4, {200, 200, 200}), VIPS_DIRECTION_VERTICAL);
+    auto task = make_task();
+    task.processing_settings.stretch_page_contrast = true;
+
+    process(img, task);
+
+    const auto output = load_output("page.png");
+    EXPECT_EQ(output.min(), 0.0);
+    EXPECT_EQ(output.max(), 255.0);
+    EXPECT_EQ(log_messages_, std::vector<std::string>{});
+}
+
+TEST_F(ProcessInputPage, DoesNotStretchColourPage) {
+    const auto img
+        = solid_srgb(8, 4, {255, 255, 0})
+              .join(solid_srgb(8, 4, {0, 0, 128}), VIPS_DIRECTION_VERTICAL);
+    const auto greyscale = img.colourspace(VIPS_INTERPRETATION_B_W);
+    auto task = make_task();
+    task.processing_settings.convert_pages_to_greyscale = true;
+    task.processing_settings.stretch_page_contrast = true;
+
+    process(img, task);
+
+    const auto output = load_output("page.png");
+    EXPECT_EQ(output.bands(), 1);
+    EXPECT_EQ(output.min(), greyscale.min());
+    EXPECT_EQ(output.max(), greyscale.max());
+    EXPECT_EQ(log_messages_, std::vector<std::string>{});
+}
+
+TEST_F(ProcessInputPage, RotatesSpread) {
+    auto task = make_task();
+    task.processing_settings.double_page_spread_action
+        = DoublePageSpreadActions::ROTATE;
+    task.processing_settings.rotation_direction = RotationDirection::CLOCKWISE;
+    task.processing_settings.page_width = 100;
+    task.processing_settings.page_height = 200;
+
+    process(vips::VImage::black(30, 10), task);
+
+    const auto output = load_output("page.png");
+    EXPECT_EQ(output.width(), 10);
+    EXPECT_EQ(output.height(), 30);
+    EXPECT_EQ(log_messages_, std::vector<std::string>{});
+}
+
+TEST_F(ProcessInputPage, ScalesPage) {
+    auto task = make_task();
+    task.processing_settings.scale_pages = true;
+    task.processing_settings.page_width = 100;
+    task.processing_settings.page_height = 200;
+
+    process(vips::VImage::black(10, 20), task);
+
+    const auto output = load_output("page.png");
+    EXPECT_EQ(output.width(), 100);
+    EXPECT_EQ(output.height(), 200);
+    EXPECT_EQ(log_messages_, std::vector<std::string>{});
+}
+
+TEST_F(ProcessInputPage, PngKeepsQuantizedColours) {
+    const auto img = full_range_gradient();
+    auto task = make_task();
+    task.processing_settings.quantize_pages = true;
+    task.processing_settings.bit_depth = BitDepth::FOUR;
+    const auto expected
+        = prepare_output_image(img, task.processing_settings, false);
+
+    process(img, task);
+
+    const auto output = load_output("page.png");
+    EXPECT_EQ(output.bands(), expected.bands());
+    EXPECT_EQ(read_pixels(output), read_pixels(expected));
+    EXPECT_EQ(log_messages_, std::vector<std::string>{});
+}
+
+TEST_F(ProcessInputPage, LogsVipsErrors) {
+    std::filesystem::create_directory(output_dir_ / "page.png");
+
+    process(vips::VImage::black(8, 8), make_task());
+
+    EXPECT_EQ(log_messages_.size(), 1u);
+}
+
+struct OutputFormat {
+    ImageFormat format;
+    std::string extension;
+};
+
+class ProcessInputPageFormats
+    : public ProcessInputPage,
+      public ::testing::WithParamInterface<OutputFormat> {};
+
+TEST_P(ProcessInputPageFormats, SavesFormat) {
+    auto task = make_task();
+    task.processing_settings.image_format = GetParam().format;
+    task.processing_settings.quality = 90;
+    task.processing_settings.compression_effort = 1;
+
+    process(vips::VImage::black(8, 8), task);
+
+    const auto output = load_output("page." + GetParam().extension);
+    EXPECT_EQ(output.width(), 8);
+    EXPECT_EQ(output.height(), 8);
+    EXPECT_EQ(log_messages_, std::vector<std::string>{});
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Formats,
+    ProcessInputPageFormats,
+    ::testing::Values(
+        OutputFormat{ImageFormat::PNG, "png"},
+        OutputFormat{ImageFormat::JPEG, "jpg"},
+        OutputFormat{ImageFormat::WEBP, "webp"},
+        OutputFormat{ImageFormat::AVIF, "avif"},
+        OutputFormat{ImageFormat::JPEG_XL, "jxl"}
+    ),
+    [](const ::testing::TestParamInfo<OutputFormat> &info) {
+        return info.param.extension;
+    }
+);

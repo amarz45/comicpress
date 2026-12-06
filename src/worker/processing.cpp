@@ -33,10 +33,7 @@ struct SplitImage {
 } // namespace
 
 static void save_image(
-    vips::VImage img,
-    const PageTask &task,
-    bool stretch_page_contrast,
-    const std::string &base_path
+    vips::VImage img, const PageTask &task, const std::string &base_path
 );
 
 #if defined(PDF_ENABLED)
@@ -52,40 +49,29 @@ static vips::VImage get_vips_img_from_pdf_page(
 static bool is_preview_greyscale(FPDF_PAGE page, int page_number);
 #endif
 
-static vips::VImage remove_uniform_middle_columns(const vips::VImage &img);
 static bool
 is_greyscale(const vips::VImage &img, int threshold, int shrink_factor);
 static bool is_two_page_spread(
     double image_width,
     double image_height,
     double display_width,
-    double display_height
+    double display_height,
+    double threshold
 );
 static bool
 is_uniform_column(const vips::VImage &img, int col, double threshold);
-static bool
-should_image_stretch_contrast(const vips::VImage &img, const PageTask &task);
+static bool should_image_stretch_contrast(
+    const vips::VImage &img, const ProcessingSettings &settings
+);
 
 static vips::VImage
 rotate_image(const vips::VImage &img, RotationDirection rotation_direction);
 static SplitImage split_image(const vips::VImage &img);
 
-static vips::VImage scale_image(
-    vips::VImage img,
-    double source_width,
-    double source_height,
-    double target_width,
-    double target_height,
-    VipsKernel resampler,
-    bool linear_resample
-);
-
-static vips::VImage stretch_image_contrast(vips::VImage img);
-
 #if defined(PDF_ENABLED)
 const auto PDF_DEFAULT_RENDER_FLAGS = FPDF_ANNOT | FPDF_NO_NATIVETEXT;
 
-LoadPageReturn load_pdf_page(const PageTask &task) {
+vips::VImage load_pdf_page(const PageTask &task) {
     const FPDF_DOCUMENT doc
         = FPDF_LoadDocument(task.source_file.string().c_str(), nullptr);
     if (!doc) {
@@ -132,19 +118,10 @@ LoadPageReturn load_pdf_page(const PageTask &task) {
             render_flags
         );
 
-        const auto stretch_page_contrast
-            = should_image_stretch_contrast(img, task);
-        if (task.processing_settings.convert_pages_to_greyscale
-            && !render_page_greyscale) {
-            img = img.colourspace(VIPS_INTERPRETATION_B_W);
-        }
-
         FPDF_ClosePage(page);
         FPDF_CloseDocument(doc);
 
-        return LoadPageReturn{
-            .image = img, .stretch_page_contrast = stretch_page_contrast
-        };
+        return img;
     }
     catch (...) {
         FPDF_ClosePage(page);
@@ -154,7 +131,7 @@ LoadPageReturn load_pdf_page(const PageTask &task) {
 }
 #endif
 
-LoadPageReturn load_archive_image(const PageTask &task) {
+vips::VImage load_archive_image(const PageTask &task) {
     auto archive = ArchiveReader::open(task.source_file.string().c_str());
 
     if (!archive) {
@@ -202,79 +179,83 @@ LoadPageReturn load_archive_image(const PageTask &task) {
 
     vips::VImage img
         = vips::VImage::new_from_buffer(buffer.data(), buffer.size(), "");
-    img = img.copy_memory();
-
-    const auto stretch_page_contrast = should_image_stretch_contrast(img, task);
-    if (task.processing_settings.convert_pages_to_greyscale) {
-        img = img.colourspace(VIPS_INTERPRETATION_B_W);
-    }
-
-    return LoadPageReturn{
-        .image = img, .stretch_page_contrast = stretch_page_contrast
-    };
+    return img.copy_memory();
 }
 
-void process_vimage(
-    const LoadPageReturn &page_info, const PageTask &task, Logger log
+std::vector<vips::VImage> prepare_spread_pages(
+    vips::VImage img,
+    const ProcessingSettings &settings,
+    double spread_aspect_threshold
 ) {
+    const auto two_page_spread = is_two_page_spread(
+        img.width(),
+        img.height(),
+        settings.page_width,
+        settings.page_height,
+        spread_aspect_threshold
+    );
+
+    if (two_page_spread && settings.remove_spine) {
+        img = remove_uniform_middle_columns(img);
+    }
+
+    using enum DoublePageSpreadActions;
+    const auto action = settings.double_page_spread_action;
+    const auto rotate_option = action == ROTATE || action == BOTH;
+    const auto split_option = action == SPLIT || action == BOTH;
+
+    auto output_images = std::vector<vips::VImage>{};
+    if (!two_page_spread) {
+        output_images.push_back(img);
+    }
+    else if (!split_option) {
+        if (rotate_option) {
+            img = rotate_image(img, settings.rotation_direction);
+        }
+        output_images.push_back(img);
+    }
+    else if (split_option) {
+        auto [left, right] = split_image(img);
+        if (rotate_option) {
+            img = rotate_image(img, settings.rotation_direction);
+            output_images.push_back(img);
+        }
+        if (settings.reading_direction == ReadingDirection::LTR) {
+            output_images.push_back(left);
+            output_images.push_back(right);
+        }
+        else {
+            output_images.push_back(right);
+            output_images.push_back(left);
+        }
+    }
+
+    return output_images;
+}
+
+void process_input_page(vips::VImage img, const PageTask &task, Logger log) {
     try {
         const auto base_path = task.output_dir / task.output_base_name;
         auto base_path_str = base_path.string();
         fs::create_directories(base_path.parent_path());
 
-        using enum DoublePageSpreadActions;
-        const auto action = task.processing_settings.double_page_spread_action;
-        const auto rotate_option = action == ROTATE || action == BOTH;
-        const auto split_option = action == SPLIT || action == BOTH;
+        const auto apply_contrast_stretch
+            = should_image_stretch_contrast(img, task.processing_settings);
 
-        auto img = page_info.image;
-
-        const auto two_page_spread = is_two_page_spread(
-            img.width(),
-            img.height(),
-            task.processing_settings.page_width,
-            task.processing_settings.page_height
-        );
-
-        if (two_page_spread && task.processing_settings.remove_spine) {
-            img = remove_uniform_middle_columns(img);
+        if (task.processing_settings.convert_pages_to_greyscale) {
+            img = img.colourspace(VIPS_INTERPRETATION_B_W);
         }
 
-        auto output_images = std::vector<vips::VImage>{};
-        if (!two_page_spread) {
-            output_images.push_back(img);
-        }
-        else if (!split_option) {
-            if (rotate_option) {
-                img = rotate_image(
-                    img, task.processing_settings.rotation_direction
-                );
-            }
-            output_images.push_back(img);
-        }
-        else if (split_option) {
-            auto [left, right] = split_image(img);
-            if (rotate_option) {
-                img = rotate_image(
-                    img, task.processing_settings.rotation_direction
-                );
-                output_images.push_back(img);
-            }
-            if (task.processing_settings.reading_direction
-                == ReadingDirection::LTR) {
-                output_images.push_back(left);
-                output_images.push_back(right);
-            }
-            else {
-                output_images.push_back(right);
-                output_images.push_back(left);
-            }
-        }
+        const auto output_images
+            = prepare_spread_pages(img, task.processing_settings);
 
-        const auto save = [&](const vips::VImage &image,
-                              const std::string &path) {
-            save_image(image, task, page_info.stretch_page_contrast, path);
-        };
+        const auto save
+            = [&](const vips::VImage &image, const std::string &path) {
+                  const auto prepared_image = prepare_output_image(
+                      image, task.processing_settings, apply_contrast_stretch
+                  );
+                  save_image(prepared_image, task, path);
+              };
 
         if (output_images.size() == 1) {
             save(output_images[0], base_path_str);
@@ -291,11 +272,10 @@ void process_vimage(
     }
 }
 
-void save_image(
+vips::VImage prepare_output_image(
     vips::VImage img,
-    const PageTask &task,
-    bool stretch_page_contrast,
-    const std::string &base_path
+    const ProcessingSettings &settings,
+    bool stretch_page_contrast
 ) {
     struct BlobDeleter {
         void operator()(VipsBlob *blob) const noexcept {
@@ -304,21 +284,17 @@ void save_image(
     };
     using Blob = std::unique_ptr<VipsBlob, BlobDeleter>;
 
-    const auto png_path = base_path + ".png";
-
-    if (task.processing_settings.scale_pages) {
+    if (settings.scale_pages) {
         img = scale_image(
             img,
-            img.width(),
-            img.height(),
-            task.processing_settings.page_width,
-            task.processing_settings.page_height,
-            task.processing_settings.page_resampler,
-            task.processing_settings.linear_light_resampling
+            settings.page_width,
+            settings.page_height,
+            settings.page_resampler,
+            settings.linear_light_resampling
         );
     }
 
-    const auto bit_depth = static_cast<int>(task.processing_settings.bit_depth);
+    const auto bit_depth = static_cast<int>(settings.bit_depth);
 
     // Build fresh palette options per save: a VOption is consumed by
     // the operation it is passed to, so it must not be reused across
@@ -327,14 +303,14 @@ void save_image(
         return vips::VImage::option()
             ->set("palette", true)
             ->set("bitdepth", bit_depth)
-            ->set("dither", task.processing_settings.dither)
+            ->set("dither", settings.dither)
             ->set("effort", 10);
     };
 
     // Quantize FIRST so the palette is built from the original tones.
     // Doing this before the contrast stretch matters: it ensures that
     // each page stretches the full colour range.
-    if (task.processing_settings.quantize_pages) {
+    if (settings.quantize_pages) {
         const auto png_blob = Blob{
             img.pngsave_buffer(make_palette_options()->set("compression", 0))
         };
@@ -345,11 +321,20 @@ void save_image(
         img = stretch_image_contrast(img);
     }
 
+    return img;
+}
+
+void save_image(
+    vips::VImage img, const PageTask &task, const std::string &base_path
+) {
     if (task.processing_settings.image_format == ImageFormat::PNG) {
+        const auto output_path = base_path + ".png";
         // The image was already quantized above. The cheapest settings only
         // rebuild the palette without requantizing: libimagequant reuses the
         // colours exactly.
         auto options = vips::VImage::option();
+        const auto bit_depth
+            = static_cast<int>(task.processing_settings.bit_depth);
         if (task.processing_settings.quantize_pages) {
             options = options->set("palette", true)
                           ->set("bitdepth", bit_depth)
@@ -357,7 +342,7 @@ void save_image(
                           ->set("effort", 1);
         }
         img.pngsave(
-            png_path.c_str(),
+            output_path.c_str(),
             options->set(
                 "compression", task.processing_settings.compression_effort
             )
@@ -622,22 +607,21 @@ bool is_two_page_spread(
     double image_width,
     double image_height,
     double display_width,
-    double display_height
+    double display_height,
+    double threshold
 ) {
     if (display_width > display_height) {
         return false;
     }
 
     const auto image_aspect = image_width / image_height;
-    const auto threshold = 1.2;
     return image_aspect > threshold;
 }
 
 bool should_image_stretch_contrast(
-    const vips::VImage &img, const PageTask &task
+    const vips::VImage &img, const ProcessingSettings &settings
 ) {
-    return task.processing_settings.stretch_page_contrast
-        && is_greyscale(img, 20, 8);
+    return settings.stretch_page_contrast && is_greyscale(img, 20, 8);
 }
 
 bool is_uniform_column(const vips::VImage &img, int col, double threshold) {
@@ -647,16 +631,13 @@ bool is_uniform_column(const vips::VImage &img, int col, double threshold) {
 
 vips::VImage
 rotate_image(const vips::VImage &img, RotationDirection rotation_direction) {
-    double angle = 0.0;
     switch (rotation_direction) {
     case RotationDirection::CLOCKWISE:
-        angle = 90.0;
-        break;
+        return img.rot90();
     case RotationDirection::COUNTERCLOCKWISE:
-        angle = -90.0;
-        break;
+        return img.rot270();
     }
-    return img.rotate(angle);
+    std::abort();
 }
 
 SplitImage split_image(const vips::VImage &img) {
@@ -672,16 +653,14 @@ SplitImage split_image(const vips::VImage &img) {
 
 vips::VImage scale_image(
     vips::VImage img,
-    double source_width,
-    double source_height,
     double target_width,
     double target_height,
     VipsKernel resampler,
     bool linear_resample
 ) {
     const auto gap = 0.0;
-    const auto width_ratio = target_width / source_width;
-    const auto height_ratio = target_height / source_height;
+    const auto width_ratio = target_width / img.width();
+    const auto height_ratio = target_height / img.height();
     const double scale = std::min(width_ratio, height_ratio);
 
     if (!linear_resample) {
@@ -739,12 +718,12 @@ vips::VImage scale_image(
     return img;
 }
 
-vips::VImage stretch_image_contrast(vips::VImage img) {
+vips::VImage
+stretch_image_contrast(vips::VImage img, double max_contrast_stretch) {
     const auto min = img.min();
     const auto max = img.max();
 
     const auto range = max - min;
-    const auto max_contrast_stretch = 2.0;
     if (range * max_contrast_stretch < 255.0) {
         return img;
     }

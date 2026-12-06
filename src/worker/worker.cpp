@@ -44,18 +44,18 @@ int worker_main(int argc, char **argv) {
         = [](const std::string &msg) { std::cout << msg << '\n'; };
 
     try {
-        LoadPageReturn page_info;
+        vips::VImage img;
         if (!task.path_in_archive.empty()) {
-            page_info = load_archive_image(task);
+            img = load_archive_image(task);
         }
         else {
 #if defined(PDF_ENABLED)
-            page_info = load_pdf_page(task);
+            img = load_pdf_page(task);
 #else
             exit(1);
 #endif
         }
-        process_vimage(page_info, task, logger);
+        process_input_page(img, task, logger);
     }
     catch (const std::exception &e) {
         logger(

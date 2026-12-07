@@ -4,6 +4,7 @@
 
 #include <exception>
 #include <iostream>
+#include <iterator>
 #include <span>
 #include <string>
 
@@ -11,12 +12,16 @@
 #include <fpdfview.h>
 #endif
 
-// This is the main entry point for the worker executable. It takes task details
-// as command-line arguments, performs the processing, and prints logs to
-// standard output for the main application to capture.
-int worker_main(int argc, char **argv) {
+#if defined(_WIN32)
+#include <fcntl.h>
+#include <io.h>
+#endif
+
+// This is the main entry point for the worker executable. It reads tasks from
+// standard input and prints when it's done to the standard output.
+int run_worker(const char *program_name) {
     // Initialize libraries required for processing.
-    if (VIPS_INIT(argv[0])) {
+    if (VIPS_INIT(program_name)) {
         vips_error_exit(nullptr);
         return 1;
     }
@@ -25,23 +30,18 @@ int worker_main(int argc, char **argv) {
     FPDF_InitLibrary();
 #endif
 
-    auto task = PageTask{};
-    try {
-        const auto worker_arguments = std::span(argv + 1, argv + argc);
-        task = decode_task(worker_arguments);
-    }
-    catch (const std::exception &e) {
-        std::cerr << "Worker error: invalid arguments: " << e.what() << "\n";
-#if defined(PDF_ENABLED)
-        FPDF_DestroyLibrary();
+#if defined(_WIN32)
+    _setmode(_fileno(stdin), _O_BINARY);
 #endif
-        vips_shutdown();
-        return 1;
-    }
+
+    const auto encoded_task = std::string(
+        std::istreambuf_iterator(std::cin), std::istreambuf_iterator<char>{}
+    );
+    const auto task = decode_task(std::as_bytes(std::span(encoded_task)));
 
     // A simple logger that prints to standard output.
     const auto logger
-        = [](const std::string &msg) { std::cout << msg << '\n'; };
+        = [](const std::string &msg) { std::cerr << msg << '\n'; };
 
     try {
         vips::VImage img;
@@ -69,11 +69,13 @@ int worker_main(int argc, char **argv) {
         return 1;
     }
 
-// Clean up libraries.
+    // Clean up libraries.
 #if defined(PDF_ENABLED)
     FPDF_DestroyLibrary();
 #endif
     vips_shutdown();
+
+    std::cout << "done\n";
 
     return 0;
 }

@@ -1,12 +1,12 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <span>
 #include <string>
 #include <type_traits>
-#include <vector>
 #include <vips/vips8>
 
 namespace fs = std::filesystem;
@@ -78,5 +78,8 @@ inline void for_each_task_field(auto &task, auto &&f) {
     f(task.processing_settings);
 }
 
-std::vector<std::string> encode_task(const PageTask &task);
-PageTask decode_task(std::span<const char *const> encoded_fields);
+using EncodedBytes = std::string;
+using EncodedBytesView = std::span<const std::byte>;
+
+EncodedBytes encode_task(const PageTask &task);
+PageTask decode_task(EncodedBytesView encoded);

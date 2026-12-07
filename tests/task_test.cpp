@@ -3,8 +3,8 @@
 #include <iomanip>
 #include <ios>
 #include <ostream>
+#include <span>
 #include <string>
-#include <vector>
 
 #include "task.hpp"
 
@@ -50,14 +50,6 @@ static void PrintTo(const PageTask &task, std::ostream *os) {
     PrintTo(task.processing_settings, os);
 }
 
-static std::vector<const char *> as_argv(const std::vector<std::string> &args) {
-    auto argv = std::vector<const char *>{};
-    for (const auto &arg : args) {
-        argv.push_back(arg.c_str());
-    }
-    return argv;
-}
-
 TEST(Task, EncodeDecodeRoundTrip1) {
     auto task = PageTask{};
     task.source_file = "/tmp/some_dir/comic.pdf";
@@ -76,7 +68,8 @@ TEST(Task, EncodeDecodeRoundTrip1) {
     task.processing_settings.page_height = 1920;
     task.processing_settings.bit_depth = BitDepth::FOUR;
     task.processing_settings.compression_effort = 6;
-    task.processing_settings.double_page_spread_action = DoublePageSpreadActions::ROTATE;
+    task.processing_settings.double_page_spread_action
+        = DoublePageSpreadActions::ROTATE;
     task.processing_settings.reading_direction = ReadingDirection::RTL;
     task.processing_settings.rotation_direction = RotationDirection::CLOCKWISE;
     task.processing_settings.page_resampler = VIPS_KERNEL_MKS2021;
@@ -90,7 +83,7 @@ TEST(Task, EncodeDecodeRoundTrip1) {
     task.processing_settings.quality_type = QualityType::DISTANCE;
 
     const auto encoded = encode_task(task);
-    const auto decoded = decode_task(as_argv(encoded));
+    const auto decoded = decode_task(std::as_bytes(std::span(encoded)));
 
     EXPECT_EQ(decoded, task);
 }
@@ -113,9 +106,11 @@ TEST(Task, EncodeDecodeRoundTrip2) {
     task.processing_settings.page_height = 1000;
     task.processing_settings.bit_depth = BitDepth::EIGHT;
     task.processing_settings.compression_effort = 3;
-    task.processing_settings.double_page_spread_action = DoublePageSpreadActions::BOTH;
+    task.processing_settings.double_page_spread_action
+        = DoublePageSpreadActions::BOTH;
     task.processing_settings.reading_direction = ReadingDirection::LTR;
-    task.processing_settings.rotation_direction = RotationDirection::COUNTERCLOCKWISE;
+    task.processing_settings.rotation_direction
+        = RotationDirection::COUNTERCLOCKWISE;
     task.processing_settings.page_resampler = VIPS_KERNEL_LANCZOS3;
     task.processing_settings.convert_pages_to_greyscale = false;
     task.processing_settings.remove_spine = true;
@@ -127,7 +122,7 @@ TEST(Task, EncodeDecodeRoundTrip2) {
     task.processing_settings.quality_type = QualityType::QUALITY;
 
     const auto encoded = encode_task(task);
-    const auto decoded = decode_task(as_argv(encoded));
+    const auto decoded = decode_task(std::as_bytes(std::span(encoded)));
 
     EXPECT_EQ(decoded, task);
 }

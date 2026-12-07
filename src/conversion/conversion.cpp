@@ -10,6 +10,7 @@
 #include <QString>
 #include <QStringList>
 #include <Qt>
+#include <QtTypes>
 #include <cctype>
 #include <exception>
 #include <filesystem>
@@ -264,16 +265,14 @@ void Conversion::start_next_task() {
         );
     }
 
-    auto arguments = QStringList{};
-    for (const auto &argument : encode_task(task)) {
-        arguments << QString::fromStdString(argument);
-    }
-
     auto process = new QProcess();
+    process->setReadChannel(QProcess::StandardError);
+
+    const auto encoded_task = encode_task(task);
     running_tasks_.emplace(process, std::move(task));
 
     QObject::connect(
-        process, &QProcess::readyReadStandardOutput, process, [this, process] {
+        process, &QProcess::readyReadStandardError, process, [this, process] {
             // Read line by line to prevent partial messages
             while (process->canReadLine()) {
                 listener_.log(process->readLine().trimmed().toStdString());
@@ -313,7 +312,11 @@ void Conversion::start_next_task() {
         Qt::QueuedConnection
     );
 
-    process->start(QCoreApplication::applicationFilePath(), arguments);
+    process->start(QCoreApplication::applicationFilePath(), {"worker"});
+    process->write(
+        encoded_task.data(), static_cast<qint64>(encoded_task.size())
+    );
+    process->closeWriteChannel();
 }
 
 void Conversion::handle_worker_exit(QProcess *process) {

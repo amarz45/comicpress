@@ -688,7 +688,7 @@ void Window::on_start_button_clicked() {
             .output_format = options_.output_format_combo_box->currentData()
                                  .value<OutputFormat>(),
             .processing_settings = processing_settings_from_widgets(),
-            .max_workers = options_.workers_spin_box->value(),
+            .num_workers = options_.workers_spin_box->value(),
         },
         *this
     );

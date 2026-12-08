@@ -19,7 +19,7 @@ struct ConversionRequest {
     fs::path output_dir;
     OutputFormat output_format;
     ProcessingSettings processing_settings;
-    int max_workers;
+    int num_workers;
 };
 
 class ConversionListener {
@@ -52,8 +52,10 @@ class Conversion {
   private:
     void discover_tasks();
     PageTask create_task(const fs::path &source_file, int page_num);
-    void start_next_task();
-    void handle_worker_exit(QProcess *process);
+    QProcess *start_worker_process();
+    void start_next_task(QProcess *process);
+    void count_finished_page(const PageTask &task);
+    void handle_worker_done_task(QProcess *process);
     void create_archive(const fs::path &source);
     void finish();
     void stop_workers();

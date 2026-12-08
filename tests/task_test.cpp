@@ -82,10 +82,11 @@ TEST(Task, EncodeDecodeRoundTrip1) {
     task.processing_settings.compression_type = CompressionType::LOSSLESS;
     task.processing_settings.quality_type = QualityType::DISTANCE;
 
-    const auto encoded = encode_task(task);
-    const auto decoded = decode_task(std::as_bytes(std::span(encoded)));
+    auto stream = std::istringstream(encode_task(task));
+    const auto decoded = read_task(stream);
 
-    EXPECT_EQ(decoded, task);
+    ASSERT_TRUE(decoded.has_value());
+    ASSERT_EQ(decoded.value(), task);
 }
 
 TEST(Task, EncodeDecodeRoundTrip2) {
@@ -121,8 +122,9 @@ TEST(Task, EncodeDecodeRoundTrip2) {
     task.processing_settings.compression_type = CompressionType::LOSSY;
     task.processing_settings.quality_type = QualityType::QUALITY;
 
-    const auto encoded = encode_task(task);
-    const auto decoded = decode_task(std::as_bytes(std::span(encoded)));
+    auto stream = std::istringstream(encode_task(task));
+    const auto decoded = read_task(stream);
 
-    EXPECT_EQ(decoded, task);
+    ASSERT_TRUE(decoded.has_value());
+    ASSERT_EQ(decoded.value(), task);
 }

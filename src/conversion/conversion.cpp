@@ -12,6 +12,7 @@
 #include <Qt>
 #include <QtTypes>
 #include <cctype>
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <string>
@@ -111,8 +112,11 @@ void Conversion::start() {
     }
 
     listener_.started(pages_total_);
-    for (auto i = 0; i < request_.max_workers; i += 1) {
-        start_next_task();
+    const auto num_workers
+        = std::min(request_.num_workers, static_cast<int>(task_queue_.size()));
+    for (auto i = 0; i < num_workers; i += 1) {
+        auto process = start_worker_process();
+        start_next_task(process);
     }
 }
 
@@ -240,61 +244,58 @@ void Conversion::discover_tasks() {
     }
 }
 
-PageTask Conversion::create_task(const fs::path &source_file, int page_num) {
-    auto task = PageTask{};
-    task.source_file = source_file;
-    task.output_dir = temp_dir_ / source_file.stem();
-    task.page_number = page_num;
-    task.processing_settings = request_.processing_settings;
-    return task;
-}
+QProcess *Conversion::start_worker_process() {
+    auto process = new QProcess{};
 
-void Conversion::start_next_task() {
-    if (task_queue_.empty()
-        || std::ssize(running_tasks_) >= request_.max_workers) {
-        return;
-    }
-
-    auto task = std::move(task_queue_.front());
-    task_queue_.pop();
-
-    // Tasks are queued in page order, so this is the file's first.
-    if (task.page_number == 0) {
-        listener_.file_started(
-            task.source_file, files_[task.source_file].pages_total
-        );
-    }
-
-    auto process = new QProcess();
-    process->setReadChannel(QProcess::StandardError);
-
-    const auto encoded_task = encode_task(task);
-    running_tasks_.emplace(process, std::move(task));
+    QObject::connect(
+        process, &QProcess::readyReadStandardOutput, process, [this, process] {
+            process->setReadChannel(QProcess::StandardOutput);
+            while (process->canReadLine()) {
+                const auto line = process->readLine().trimmed().toStdString();
+                if (line == "done") {
+                    handle_worker_done_task(process);
+                }
+            }
+        }
+    );
 
     QObject::connect(
         process, &QProcess::readyReadStandardError, process, [this, process] {
-            // Read line by line to prevent partial messages
+            process->setReadChannel(QProcess::StandardError);
             while (process->canReadLine()) {
                 listener_.log(process->readLine().trimmed().toStdString());
             }
         }
     );
+
     QObject::connect(
         process,
         QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
         process,
-        [this, process](int exit_code, QProcess::ExitStatus exit_status) {
-            if (exit_status == QProcess::CrashExit || exit_code != 0) {
-                log_error(
-                    std::format(
-                        "Worker process failed or crashed. Exit code: {}",
-                        exit_code
-                    )
-                );
+        [this, process](int exit_code) {
+            log_error(
+                std::format(
+                    "Worker process failed or crashed. Exit code: {}", exit_code
+                )
+            );
+
+            auto node = running_tasks_.extract(process);
+            process->deleteLater();
+
+            if (node.empty()) {
+                // The worker failed/crashed after having completed its task.
+                return;
             }
-            handle_worker_exit(process);
+
+            count_finished_page(node.mapped());
+            if (!task_queue_.empty()) {
+                // Skip the failed task and move on to the next one.
+                const auto new_process = start_worker_process();
+                start_next_task(new_process);
+            }
         }
     );
+
     // Queued: on Windows, `start()` reports a failed launch synchronously, and
     // handling it inline would re-enter `start_next_task` once per queued page.
     QObject::connect(
@@ -307,26 +308,58 @@ void Conversion::start_next_task() {
                 return;
             }
             log_error("Worker process failed to start.");
-            handle_worker_exit(process);
+
+            running_tasks_.erase(process);
+            process->deleteLater();
+
+            stop_workers();
+            finish();
         },
         Qt::QueuedConnection
     );
 
+    auto environment = QProcessEnvironment::systemEnvironment();
+    environment.insert("RAYON_NUM_THREADS", "1");
+    process->setProcessEnvironment(environment);
+
     process->start(QCoreApplication::applicationFilePath(), {"worker"});
+    return process;
+}
+
+PageTask Conversion::create_task(const fs::path &source_file, int page_num) {
+    auto task = PageTask{};
+    task.source_file = source_file;
+    task.output_dir = temp_dir_ / source_file.stem();
+    task.page_number = page_num;
+    task.processing_settings = request_.processing_settings;
+    return task;
+}
+
+void Conversion::start_next_task(QProcess *process) {
+    if (task_queue_.empty()) {
+        std::abort();
+    }
+
+    auto task = std::move(task_queue_.front());
+    task_queue_.pop();
+
+    // Tasks are queued in page order, so this is the file's first.
+    if (task.page_number == 0) {
+        listener_.file_started(
+            task.source_file, files_[task.source_file].pages_total
+        );
+    }
+
+    const auto encoded_task = encode_task(task);
+    running_tasks_.emplace(process, std::move(task));
+
     process->write(
         encoded_task.data(), static_cast<qint64>(encoded_task.size())
     );
-    process->closeWriteChannel();
 }
 
-void Conversion::handle_worker_exit(QProcess *process) {
-    process->deleteLater();
-    const auto node = running_tasks_.extract(process);
-    if (node.empty()) {
-        return;
-    }
-
-    const auto &source = node.mapped().source_file;
+void Conversion::count_finished_page(const PageTask &task) {
+    const auto &source = task.source_file;
     auto &file = files_[source];
     file.pages_done += 1;
     pages_done_ += 1;
@@ -340,9 +373,30 @@ void Conversion::handle_worker_exit(QProcess *process) {
     if (pages_done_ == pages_total_) {
         finish();
     }
-    else {
-        start_next_task();
+}
+
+void Conversion::handle_worker_done_task(QProcess *process) {
+    const auto node = running_tasks_.extract(process);
+    if (node.empty()) {
+        return;
     }
+
+    count_finished_page(node.mapped());
+
+    if (!task_queue_.empty()) {
+        start_next_task(process);
+        return;
+    }
+
+    running_tasks_.erase(process);
+    std::ignore = process->disconnect();
+    QObject::connect(
+        process,
+        QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+        process,
+        &QObject::deleteLater
+    );
+    process->closeWriteChannel();
 }
 
 void Conversion::create_archive(const fs::path &source) {
@@ -405,7 +459,7 @@ void Conversion::stop_workers() {
     for (auto *const process : running_tasks_ | std::views::keys) {
         // A killed process lives on until it exits, which can be after `this`
         // is gone, so it must not call back into it.
-        process->disconnect();
+        std::ignore = process->disconnect();
         if (process->state() == QProcess::NotRunning) {
             delete process;
             continue;

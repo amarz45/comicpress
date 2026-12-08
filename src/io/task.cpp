@@ -6,6 +6,9 @@
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
+#include <ios>
+#include <istream>
+#include <optional>
 #include <span>
 #include <string>
 
@@ -13,7 +16,9 @@ using ObjectBytesView = std::span<const std::byte>;
 using SizePrefix = std::size_t;
 
 static void append_bytes(EncodedBytes &out, ObjectBytesView bytes) {
-    out.append(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+    out.resize(out.size() + bytes.size());
+    const auto out_bytes = std::as_writable_bytes(std::span(out));
+    std::ranges::copy_backward(bytes, out_bytes.end());
 }
 static ObjectBytesView consume_bytes(EncodedBytesView &in, std::size_t size) {
     if (size > in.size()) {
@@ -92,12 +97,21 @@ consume_and_decode_field(EncodedBytesView &in, ProcessingSettings &out) {
 
 EncodedBytes encode_task(const PageTask &task) {
     auto result = EncodedBytes{};
+    encode_and_append_object(result, SizePrefix{0});
+
     for_each_task_field(task, [&](const auto &field) {
         encode_and_append_field(result, field);
     });
+
+    const SizePrefix size = result.size() - sizeof(SizePrefix);
+    const auto size_bytes = std::as_bytes(std::span(&size, 1));
+    const auto result_bytes = std::as_writable_bytes(std::span(result));
+    std::ranges::copy(size_bytes, result_bytes.begin());
+
     return result;
 }
-PageTask decode_task(EncodedBytesView encoded) {
+
+static PageTask decode_task_bytes(EncodedBytesView encoded) {
     auto result = PageTask{};
     for_each_task_field(result, [&](auto &field) {
         consume_and_decode_field(encoded, field);
@@ -106,4 +120,28 @@ PageTask decode_task(EncodedBytesView encoded) {
         std::abort();
     }
     return result;
+}
+
+std::optional<PageTask> read_task(std::istream &in) {
+    auto size_buffer = EncodedBytes(sizeof(SizePrefix), '\0');
+    if (!in.read(size_buffer.data(), sizeof(SizePrefix))) {
+        if (in.gcount() == 0 && in.eof()) {
+            return {}; // done
+        }
+        std::abort();
+    }
+
+    auto size_bytes = std::as_bytes(std::span(size_buffer));
+    const auto size = consume_and_decode_object<SizePrefix>(size_bytes);
+
+    auto task_buffer = EncodedBytes(size, '\0');
+    const auto task_buffer_stream_size
+        = static_cast<std::streamsize>(task_buffer.size());
+    if (!in.read(task_buffer.data(), task_buffer_stream_size)) {
+        std::abort();
+    }
+
+    const EncodedBytesView task_bytes = std::as_bytes(std::span(task_buffer));
+    auto task = decode_task_bytes(task_bytes);
+    return task;
 }

@@ -4,6 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <istream>
+#include <optional>
 #include <span>
 #include <string>
 #include <type_traits>
@@ -82,4 +84,4 @@ using EncodedBytes = std::string;
 using EncodedBytesView = std::span<const std::byte>;
 
 EncodedBytes encode_task(const PageTask &task);
-PageTask decode_task(EncodedBytesView encoded);
+std::optional<PageTask> read_task(std::istream &in);

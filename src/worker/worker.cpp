@@ -4,8 +4,6 @@
 
 #include <exception>
 #include <iostream>
-#include <iterator>
-#include <span>
 #include <string>
 
 #if defined(PDF_ENABLED)
@@ -34,39 +32,39 @@ int run_worker(const char *program_name) {
     _setmode(_fileno(stdin), _O_BINARY);
 #endif
 
-    const auto encoded_task = std::string(
-        std::istreambuf_iterator(std::cin), std::istreambuf_iterator<char>{}
-    );
-    const auto task = decode_task(std::as_bytes(std::span(encoded_task)));
+    while (const auto task_optional = read_task(std::cin)) {
+        const auto &task = task_optional.value();
 
-    // A simple logger that prints to standard output.
-    const auto logger
-        = [](const std::string &msg) { std::cerr << msg << '\n'; };
+        const auto logger
+            = [](const std::string &msg) { std::cerr << msg << '\n'; };
 
-    try {
-        vips::VImage img;
-        if (!task.path_in_archive.empty()) {
-            img = load_archive_image(task);
-        }
-        else {
+        try {
+            vips::VImage img;
+            if (!task.path_in_archive.empty()) {
+                img = load_archive_image(task);
+            }
+            else {
 #if defined(PDF_ENABLED)
-            img = load_pdf_page(task);
+                img = load_pdf_page(task);
 #else
-            exit(1);
+                exit(1);
 #endif
+            }
+            process_input_page(img, task, logger);
         }
-        process_input_page(img, task, logger);
-    }
-    catch (const std::exception &e) {
-        logger(
-            "Worker error processing task for "
-            + task.source_file.stem().string() + ": " + e.what()
-        );
+        catch (const std::exception &e) {
+            logger(
+                "Worker error processing task for "
+                + task.source_file.stem().string() + ": " + e.what()
+            );
 #if defined(PDF_ENABLED)
-        FPDF_DestroyLibrary();
+            FPDF_DestroyLibrary();
 #endif
-        vips_shutdown();
-        return 1;
+            vips_shutdown();
+            return 1;
+        }
+
+        std::cout << "done\n" << std::flush;
     }
 
     // Clean up libraries.
@@ -74,8 +72,6 @@ int run_worker(const char *program_name) {
     FPDF_DestroyLibrary();
 #endif
     vips_shutdown();
-
-    std::cout << "done\n";
 
     return 0;
 }

@@ -5,7 +5,6 @@
 
 #include <QCoreApplication>
 #include <QObject>
-#include <QOverload>
 #include <QProcess>
 #include <QString>
 #include <QStringList>
@@ -15,46 +14,99 @@
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
+#include <queue>
+
 #include <string>
 #include <system_error>
 #include <utility>
-#include <vector>
 
 #if defined(PDF_ENABLED)
+#include <cpp/fpdf_scopers.h>
 #include <fpdfview.h>
 #endif
 
 #include <algorithm>
 #include <chrono>
-#include <cmath>
 #include <ctime>
 #include <format>
+#include <functional>
 #include <iomanip>
+#include <optional>
 #include <ranges>
 #include <sstream>
 
-static bool create_output_dir(fs::path &output_dir) {
-    const auto output_parent = output_dir.parent_path();
-    auto err_code = std::error_code{};
-    if (!output_parent.empty()) {
-        fs::create_directories(output_parent, err_code);
-        if (err_code) {
-            return false;
-        }
-    }
+static fs::path generate_temp_dir_path() {
+    const auto now_duration_nanos
+        = std::chrono::system_clock::now().time_since_epoch();
+    const auto now_duration_millis
+        = std::chrono::duration_cast<std::chrono::milliseconds>(
+            now_duration_nanos
+        );
+    const auto now_millis = now_duration_millis.count();
 
-    const auto output_base_dir = output_dir;
-    auto i = 1;
-    while (!fs::create_directory(output_dir, err_code)) {
-        if (i > 1000 || (err_code && err_code != std::errc::file_exists)) {
-            return false;
-        }
-        output_dir = output_base_dir;
-        output_dir += "_" + std::to_string(i);
-        i += 1;
-    }
+    const auto temp_dir = fs::temp_directory_path()
+                        / ("comicpress_" + std::to_string(now_millis));
 
+    return temp_dir;
+}
+
+static bool create_temp_dir(const fs::path &temp_dir, auto &&logger) {
+    auto ec = std::error_code{};
+    const auto created = fs::create_directories(temp_dir, ec);
+    if (!created) {
+        const auto log_message = std::format(
+            "Failed to create temporary directory: {}",
+            ec ? ec.message() : "already exists"
+        );
+        logger(log_message);
+        return false;
+    }
     return true;
+}
+
+static fs::path generate_output_dir_stem() {
+    const auto now = std::chrono::system_clock::now();
+    auto now_time = std::chrono::system_clock::to_time_t(now);
+    const auto local_time = std::localtime(&now_time);
+    auto oss = std::ostringstream{};
+    oss << std::put_time(local_time, "%Y-%m-%d %H-%M-%S");
+    return oss.str();
+}
+
+static std::optional<fs::path>
+create_output_dir(const fs::path &requested_dir, auto &&logger) {
+    const auto fail = [&]() -> std::optional<fs::path> {
+        logger("Failed to create output directory");
+        return {};
+    };
+
+    const auto parent = requested_dir.parent_path();
+    if (!parent.empty()) {
+        auto ec = std::error_code{};
+        fs::create_directories(parent, ec);
+        if (ec) {
+            return fail();
+        }
+    }
+
+    for (const auto i : std::views::iota(1, 1001)) {
+        auto output_dir = requested_dir;
+        if (i > 1) {
+            output_dir += "_" + std::to_string(i);
+        }
+
+        auto ec = std::error_code{};
+        const auto created = fs::create_directory(output_dir, ec);
+        if (created) {
+            return output_dir;
+        }
+
+        if (ec && ec != std::errc::file_exists) {
+            return fail();
+        }
+    }
+
+    return fail();
 }
 
 Conversion::Conversion(ConversionRequest request, ConversionListener &listener)
@@ -63,48 +115,31 @@ Conversion::Conversion(ConversionRequest request, ConversionListener &listener)
 
 Conversion::~Conversion() {
     stop_workers();
-    // Silent: this can run while the listener itself is being destroyed.
-    if (!temp_dir_.empty()) {
-        auto err_code = std::error_code{};
-        fs::remove_all(temp_dir_, err_code);
-    }
+    // Avoid logging to ensure the destructor is noexcept.
+    remove_temp_dir_silent();
 }
 
 void Conversion::start() {
-    // Create unique base temp directory for this run
-    const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                            std::chrono::system_clock::now().time_since_epoch()
-    )
-                            .count();
-    const auto temp_dir
-        = fs::temp_directory_path() / ("comicpress_" + std::to_string(now_ms));
-
-    try {
-        fs::create_directories(temp_dir);
-        temp_dir_ = temp_dir;
-    }
-    catch (const std::exception &e) {
-        log_error(
-            std::format("Failed to create temporary directory: {}", e.what())
-        );
+    const auto logger = std::bind_front(&Conversion::log_error, this);
+    auto temp_dir = generate_temp_dir_path();
+    if (!create_temp_dir(temp_dir, logger)) {
         finish();
         return;
     }
+    temp_dir_ = std::move(temp_dir);
 
-    const auto now = std::chrono::system_clock::now();
-    auto now_time = std::chrono::system_clock::to_time_t(now);
-    const auto local_time = std::localtime(&now_time);
-    auto oss = std::ostringstream{};
-    oss << std::put_time(local_time, "%Y-%m-%d %H-%M-%S");
-
-    output_path_ = request_.output_dir / oss.str();
-    if (!create_output_dir(output_path_)) {
-        log_error("Failed to create output directory.");
+    const auto output_dir_stem = generate_output_dir_stem();
+    auto output_dir
+        = create_output_dir(request_.output_dir / output_dir_stem, logger);
+    if (!output_dir) {
         finish();
         return;
     }
+    output_path_ = std::move(output_dir.value());
 
-    discover_tasks();
+    for (const auto &source_file : request_.input_files) {
+        enqueue_tasks(source_file);
+    }
     if (task_queue_.empty()) {
         log_error("No pages found to process.");
         finish();
@@ -126,129 +161,140 @@ void Conversion::cancel() {
     remove_temp_dir();
 
     // Clean up empty output dir
-    auto err_code = std::error_code{};
-    if (fs::is_directory(output_path_, err_code)
-        && fs::is_empty(output_path_, err_code)) {
-        fs::remove(output_path_, err_code);
+    auto ec = std::error_code{};
+    if (fs::is_directory(output_path_, ec) && fs::is_empty(output_path_, ec)) {
+        // Not worth logging if it fails
+        fs::remove(output_path_, ec);
     }
 }
 
-void Conversion::discover_tasks() {
-    for (const auto &source_file : request_.input_files) {
-        auto extension = source_file.extension().string();
-        std::ranges::transform(extension, extension.begin(), ::tolower);
-
-        // Collected first, so a file that fails partway queues nothing.
-        auto tasks = std::vector<PageTask>{};
-        try {
-            if (extension == ".cbz" || extension == ".cbr") {
-                fs::create_directories(temp_dir_ / source_file.stem());
-
-                auto archive
-                    = ArchiveReader::open(source_file.string().c_str());
-                if (!archive) {
-                    log_error(
-                        std::format(
-                            "Error: failed to read archive '{}'.",
-                            source_file.string()
-                        )
-                    );
-                    continue;
-                }
-
-                auto page_num = 0;
-                while (auto entry = archive->next()) {
-                    if (!entry->is_regular_file()) {
-                        continue;
-                    }
-
-                    auto task = create_task(source_file, page_num);
-                    task.path_in_archive = entry->pathname();
-                    task.output_base_name = fs::path(task.path_in_archive)
-                                                .replace_extension("")
-                                                .string();
-                    tasks.push_back(std::move(task));
-
-                    page_num += 1;
-                }
-
-                if (tasks.empty()) {
-                    log_error(
-                        std::format(
-                            "Archive {} contains no files.",
-                            source_file.string()
-                        )
-                    );
-                    continue;
-                }
-            }
-#if defined(PDF_ENABLED)
-            else if (extension == ".pdf") {
-                const auto doc
-                    = FPDF_LoadDocument(source_file.string().c_str(), nullptr);
-                if (!doc) {
-                    log_error(
-                        std::format(
-                            "Error: Cannot open PDF document {}. Error code: "
-                            "{}",
-                            source_file.string(),
-                            FPDF_GetLastError()
-                        )
-                    );
-                    continue;
-                }
-
-                const auto page_count = FPDF_GetPageCount(doc);
-                FPDF_CloseDocument(doc);
-                if (page_count == 0) {
-                    log_error(
-                        std::format(
-                            "PDF {} contains no pages.", source_file.string()
-                        )
-                    );
-                    continue;
-                }
-
-                fs::create_directories(temp_dir_ / source_file.stem());
-
-                const auto padding_width
-                    = static_cast<int>(std::floor(std::log10(page_count))) + 1;
-                for (auto i = 0; i < page_count; i += 1) {
-                    auto task = create_task(source_file, i);
-                    task.output_base_name
-                        = QString("%1")
-                              .arg(i + 1, padding_width, 10, QChar('0'))
-                              .toStdString();
-                    tasks.push_back(std::move(task));
-                }
-            }
-#endif
-        }
-        catch (const std::exception &e) {
-            log_error(
-                std::format(
-                    "Error discovering tasks in {}: {}",
-                    source_file.string(),
-                    e.what()
-                )
-            );
+std::queue<PageTask> Conversion::create_tasks(
+    ArchiveReader &input_archive, const fs::path &input_file
+) const {
+    auto tasks = std::queue<PageTask>{};
+    auto page_num = 0;
+    while (auto entry = input_archive.next()) {
+        if (!entry->is_regular_file()) {
             continue;
         }
 
+        auto task = create_task(input_file, page_num);
+        task.path_in_archive = entry->pathname();
+        task.output_base_name
+            = fs::path(task.path_in_archive).replace_extension("").string();
+        tasks.push(std::move(task));
+
+        page_num += 1;
+    }
+    return tasks;
+}
+
+#if defined(PDF_ENABLED)
+std::queue<PageTask> Conversion::create_tasks(
+    const FPDF_DOCUMENT input_pdf, const fs::path &input_file
+) const {
+    auto tasks = std::queue<PageTask>{};
+
+    const auto page_count = FPDF_GetPageCount(input_pdf);
+    const auto padding_width
+        = static_cast<int>(std::to_string(page_count).size());
+
+    for (auto i = 0; i < page_count; i += 1) {
+        auto task = create_task(input_file, i);
+        task.output_base_name = QString("%1")
+                                    .arg(i + 1, padding_width, 10, QChar('0'))
+                                    .toStdString();
+        tasks.push(std::move(task));
+    }
+
+    return tasks;
+}
+#endif
+
+void Conversion::enqueue_tasks(const fs::path &input_file) {
+    auto extension = input_file.extension().string();
+    std::ranges::transform(extension, extension.begin(), ::tolower);
+
+    auto ec = std::error_code{};
+    fs::create_directories(temp_dir_ / input_file.stem(), ec);
+    if (ec) {
+        const auto message = std::format(
+            "Error creating temp directory for {}: {}",
+            input_file.string(),
+            ec.message()
+        );
+        log_error(message);
+        return;
+    }
+
+    const auto enqueue = [&](std::queue<PageTask> &tasks) {
         const auto page_count = static_cast<int>(tasks.size());
-        files_[source_file].pages_total = page_count;
+        files_[input_file].pages_total = page_count;
         pages_total_ += page_count;
-        for (auto &task : tasks) {
-            task_queue_.push(std::move(task));
+        while (!tasks.empty()) {
+            task_queue_.push(std::move(tasks.front()));
+            tasks.pop();
+        }
+    };
+
+    if (extension == ".cbz" || extension == ".cbr") {
+        auto archive = ArchiveReader::open(input_file.string().c_str());
+        if (!archive) {
+            const auto message = std::format(
+                "Error: failed to read archive '{}'.", input_file.string()
+            );
+            log_error(message);
+            return;
+        }
+
+        auto tasks = create_tasks(archive.value(), input_file);
+        if (tasks.empty()) {
+            const auto message = std::format(
+                "Archive {} contains no files.", input_file.string()
+            );
+            log_error(message);
+        }
+        else {
+            enqueue(tasks);
         }
     }
+#if defined(PDF_ENABLED)
+    else if (extension == ".pdf") {
+        const auto pdf = ScopedFPDFDocument{
+            FPDF_LoadDocument(input_file.string().c_str(), nullptr),
+        };
+        if (!pdf) {
+            const auto message = std::format(
+                "Error: Cannot open PDF document {}. Error code: "
+                "{}",
+                input_file.string(),
+                FPDF_GetLastError()
+            );
+            log_error(message);
+            return;
+        }
+
+        auto tasks = create_tasks(pdf.get(), input_file);
+        if (tasks.empty()) {
+            const auto message
+                = std::format("PDF {} contains no pages.", input_file.string());
+            log_error(message);
+        }
+        else {
+            enqueue(tasks);
+        }
+    }
+#endif
 }
 
 QProcess *Conversion::start_worker_process() {
     auto process = new QProcess{};
 
     QObject::connect(
-        process, &QProcess::readyReadStandardOutput, process, [this, process] {
+        process,
+        &QProcess::readyReadStandardOutput,
+        &connection_context_,
+        [this, process] {
             process->setReadChannel(QProcess::StandardOutput);
             while (process->canReadLine()) {
                 const auto line = process->readLine().trimmed().toStdString();
@@ -260,7 +306,10 @@ QProcess *Conversion::start_worker_process() {
     );
 
     QObject::connect(
-        process, &QProcess::readyReadStandardError, process, [this, process] {
+        process,
+        &QProcess::readyReadStandardError,
+        &connection_context_,
+        [this, process] {
             process->setReadChannel(QProcess::StandardError);
             while (process->canReadLine()) {
                 listener_.log(process->readLine().trimmed().toStdString());
@@ -270,24 +319,23 @@ QProcess *Conversion::start_worker_process() {
 
     QObject::connect(
         process,
-        QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
-        process,
+        &QProcess::finished,
+        &connection_context_,
         [this, process](int exit_code) {
-            log_error(
-                std::format(
-                    "Worker process failed or crashed. Exit code: {}", exit_code
-                )
+            const auto message = std::format(
+                "Worker process failed or crashed. Exit code: {}", exit_code
             );
+            log_error(message);
 
-            auto node = running_tasks_.extract(process);
+            auto task_node = running_tasks_.extract(process);
             process->deleteLater();
 
-            if (node.empty()) {
-                // The worker failed/crashed after having completed its task.
+            if (const auto is_task_completed = task_node.empty();
+                is_task_completed) {
                 return;
             }
 
-            count_finished_page(node.mapped());
+            count_finished_page(task_node.mapped());
             if (!task_queue_.empty()) {
                 // Skip the failed task and move on to the next one.
                 const auto new_process = start_worker_process();
@@ -296,28 +344,34 @@ QProcess *Conversion::start_worker_process() {
         }
     );
 
-    // Queued: on Windows, `start()` reports a failed launch synchronously, and
-    // handling it inline would re-enter `start_next_task` once per queued page.
+    // This connection is queued because `process->start(...)` can emit
+    // `FailedToStart` before it returns. That would cause the lambda below to
+    // run too early, as `process` wouldn't be in `running_tasks_` yet. Thus,
+    // when `process` eventually gets added to `running_tasks_`, it will never
+    // get removed, since the lambda below has already run.
     QObject::connect(
         process,
         &QProcess::errorOccurred,
-        process,
+        &connection_context_,
         [this, process](QProcess::ProcessError error) {
-            // `finished` handles the cases where the process actually exists.
             if (error != QProcess::FailedToStart) {
+                return;
+            }
+
+            if (running_tasks_.erase(process) == 0) {
                 return;
             }
             log_error("Worker process failed to start.");
 
-            running_tasks_.erase(process);
             process->deleteLater();
-
             stop_workers();
             finish();
         },
         Qt::QueuedConnection
     );
 
+    // Avoid thread contention by preventing libimagequant from spawning
+    // multiple threads for each process.
     auto environment = QProcessEnvironment::systemEnvironment();
     environment.insert("RAYON_NUM_THREADS", "1");
     process->setProcessEnvironment(environment);
@@ -326,7 +380,8 @@ QProcess *Conversion::start_worker_process() {
     return process;
 }
 
-PageTask Conversion::create_task(const fs::path &source_file, int page_num) {
+PageTask
+Conversion::create_task(const fs::path &source_file, int page_num) const {
     auto task = PageTask{};
     task.source_file = source_file;
     task.output_dir = temp_dir_ / source_file.stem();
@@ -343,7 +398,6 @@ void Conversion::start_next_task(QProcess *process) {
     auto task = std::move(task_queue_.front());
     task_queue_.pop();
 
-    // Tasks are queued in page order, so this is the file's first.
     if (task.page_number == 0) {
         listener_.file_started(
             task.source_file, files_[task.source_file].pages_total
@@ -388,13 +442,9 @@ void Conversion::handle_worker_done_task(QProcess *process) {
         return;
     }
 
-    running_tasks_.erase(process);
     std::ignore = process->disconnect();
     QObject::connect(
-        process,
-        QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
-        process,
-        &QObject::deleteLater
+        process, &QProcess::finished, process, &QObject::deleteLater
     );
     process->closeWriteChannel();
 }
@@ -417,12 +467,10 @@ void Conversion::create_archive(const fs::path &source) {
         }
     }
     catch (const NoImagesError &) {
-        log_error(
-            std::format(
-                "Error: source '{}' does not contain any images.",
-                source.string()
-            )
+        const auto message = std::format(
+            "Error: source '{}' does not contain any images.", source.string()
         );
+        log_error(message);
         return;
     }
     catch (const ArchiveError &) {
@@ -438,18 +486,16 @@ void Conversion::create_archive(const fs::path &source) {
         fs::remove_all(temp_dir);
     }
     catch (const std::exception &e) {
-        log_error(
-            std::format(
-                "Error cleaning up temp directory {}: {}",
-                temp_dir.string(),
-                e.what()
-            )
+        const auto message = std::format(
+            "Error cleaning up temp directory {}: {}",
+            temp_dir.string(),
+            e.what()
         );
+        log_error(message);
     }
 }
 
-// Every exit from a run goes through here, so a failure can’t leave the temp
-// directory behind.
+// Call when a conversion stops by itself.
 void Conversion::finish() {
     remove_temp_dir();
     listener_.finished(ok_);
@@ -457,41 +503,57 @@ void Conversion::finish() {
 
 void Conversion::stop_workers() {
     for (auto *const process : running_tasks_ | std::views::keys) {
-        // A killed process lives on until it exits, which can be after `this`
-        // is gone, so it must not call back into it.
         std::ignore = process->disconnect();
+
         if (process->state() == QProcess::NotRunning) {
-            delete process;
+            process->deleteLater();
             continue;
         }
+
+        QObject::connect(
+            process, &QProcess::finished, process, &QObject::deleteLater
+        );
         QObject::connect(
             process,
-            QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            &QProcess::errorOccurred,
             process,
-            &QObject::deleteLater
+            [process](QProcess::ProcessError error) {
+                if (error == QProcess::FailedToStart) {
+                    process->deleteLater();
+                }
+            }
         );
+
         process->kill();
     }
     running_tasks_.clear();
 }
 
 void Conversion::remove_temp_dir() {
+    auto ec = std::error_code{};
     if (temp_dir_.empty()) {
         return;
     }
 
-    auto err_code = std::error_code{};
-    fs::remove_all(temp_dir_, err_code);
-    if (err_code) {
-        listener_.log(
-            std::format(
-                "Warning: failed to delete temp directory '{}': {}",
-                temp_dir_.string(),
-                err_code.message()
-            )
+    fs::remove_all(temp_dir_, ec);
+    if (ec) {
+        const auto message = std::format(
+            "Warning: failed to delete temp directory '{}': {}",
+            temp_dir_.string(),
+            ec.message()
         );
+        listener_.log(message);
     }
+
     temp_dir_.clear();
+}
+
+void Conversion::remove_temp_dir_silent() {
+    if (!temp_dir_.empty()) {
+        auto ec = std::error_code{};
+        fs::remove_all(temp_dir_, ec);
+        temp_dir_.clear();
+    }
 }
 
 void Conversion::log_error(const std::string &message) {

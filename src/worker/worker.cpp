@@ -2,9 +2,11 @@
 #include "include/processing.hpp"
 #include "task.hpp"
 
+#include <cstddef>
 #include <exception>
 #include <iostream>
 #include <string>
+#include <vector>
 
 #if defined(PDF_ENABLED)
 #include <fpdfview.h>
@@ -24,6 +26,7 @@ int run_worker(const char *program_name) {
         return 1;
     }
     vips_concurrency_set(1);
+    vips_cache_set_max(0);
 #if defined(PDF_ENABLED)
     FPDF_InitLibrary();
 #endif
@@ -31,6 +34,8 @@ int run_worker(const char *program_name) {
 #if defined(_WIN32)
     _setmode(_fileno(stdin), _O_BINARY);
 #endif
+
+    auto img_buffer = std::vector<std::byte>{};
 
     while (const auto task_optional = read_task(std::cin)) {
         const auto &task = task_optional.value();
@@ -41,7 +46,8 @@ int run_worker(const char *program_name) {
         try {
             vips::VImage img;
             if (!task.path_in_archive.empty()) {
-                img = load_archive_image(task);
+                img_buffer.clear();
+                img = load_archive_image(task, img_buffer);
             }
             else {
 #if defined(PDF_ENABLED)

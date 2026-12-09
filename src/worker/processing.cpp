@@ -131,7 +131,12 @@ vips::VImage load_pdf_page(const PageTask &task) {
 }
 #endif
 
-vips::VImage load_archive_image(const PageTask &task) {
+vips::VImage
+load_archive_image(const PageTask &task, std::vector<std::byte> &image_buffer) {
+    if (!image_buffer.empty()) {
+        std::abort();
+    }
+
     auto archive = ArchiveReader::open(task.source_file.string().c_str());
 
     if (!archive) {
@@ -139,8 +144,6 @@ vips::VImage load_archive_image(const PageTask &task) {
             "LibArchive: Could not open file: " + archive.error()
         );
     }
-
-    std::vector<char> buffer;
 
     while (auto entry = archive->next()) {
         const auto path_name = std::string(entry->pathname());
@@ -158,28 +161,30 @@ vips::VImage load_archive_image(const PageTask &task) {
                     + task.path_in_archive + "'"
                 );
             }
-            buffer.resize(static_cast<size_t>(size));
-            auto bytes_read = archive->read_data(buffer.data(), buffer.size());
+            image_buffer.resize(static_cast<size_t>(size));
+            auto bytes_read
+                = archive->read_data(image_buffer.data(), image_buffer.size());
             if (!bytes_read) {
                 throw std::runtime_error(
                     "LibArchive: Read error for '" + task.path_in_archive
                     + "': " + bytes_read.error()
                 );
             }
-            buffer.resize(*bytes_read);
+            image_buffer.resize(*bytes_read);
             break;
         }
     }
 
-    if (buffer.empty()) {
+    if (image_buffer.empty()) {
         throw std::runtime_error(
             "Could not find or read '" + task.path_in_archive + "'"
         );
     }
 
-    vips::VImage img
-        = vips::VImage::new_from_buffer(buffer.data(), buffer.size(), "");
-    return img.copy_memory();
+    vips::VImage img = vips::VImage::new_from_buffer(
+        image_buffer.data(), image_buffer.size(), ""
+    );
+    return img;
 }
 
 std::vector<vips::VImage> prepare_spread_pages(

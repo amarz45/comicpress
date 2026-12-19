@@ -2,12 +2,12 @@
 io_lib = static_library(
     'io',
     'archive.cpp',
-    'task.cpp',
-    dependencies: [vips_dep, libarchive_dep],
+    'worker_protocol.cpp',
+    dependencies : [vips_dep, libarchive_dep],
 )
 
 io_dep = declare_dependency(
-    link_with: io_lib,
-    include_directories: include_directories('include'),
-    dependencies: [vips_dep, libarchive_dep],
+    link_with : io_lib,
+    include_directories : include_directories('include'),
+    dependencies : [vips_dep, libarchive_dep],
 )

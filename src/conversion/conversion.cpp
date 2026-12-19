@@ -2,6 +2,7 @@
 #include "archive.hpp"
 #include "include/output_formats.hpp"
 #include "task.hpp"
+#include "worker_protocol.hpp"
 
 #include <QCoreApplication>
 #include <QObject>
@@ -298,7 +299,7 @@ QProcess *Conversion::start_worker_process() {
             process->setReadChannel(QProcess::StandardOutput);
             while (process->canReadLine()) {
                 const auto line = process->readLine().trimmed().toStdString();
-                if (line == "done") {
+                if (line == worker_protocol::TASK_DONE) {
                     handle_worker_done_task(process);
                 }
             }
@@ -404,7 +405,7 @@ void Conversion::start_next_task(QProcess *process) {
         );
     }
 
-    const auto encoded_task = encode_task(task);
+    const auto encoded_task = worker_protocol::encode_task(task);
     running_tasks_.emplace(process, std::move(task));
 
     process->write(

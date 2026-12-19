@@ -1,12 +1,7 @@
 #pragma once
 
-#include <array>
-#include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <istream>
-#include <optional>
-#include <span>
 #include <string>
 #include <type_traits>
 #include <vips/vips8>
@@ -57,9 +52,6 @@ struct ProcessingSettings {
 };
 static_assert(std::is_trivially_copyable_v<ProcessingSettings>);
 
-using ProcessingSettingsBytes
-    = std::array<std::uint8_t, sizeof(ProcessingSettings)>;
-
 struct PageTask {
     bool operator==(const PageTask &) const = default;
 
@@ -79,9 +71,3 @@ inline void for_each_task_field(auto &task, auto &&f) {
     f(task.page_number);
     f(task.processing_settings);
 }
-
-using EncodedBytes = std::string;
-using EncodedBytesView = std::span<const std::byte>;
-
-EncodedBytes encode_task(const PageTask &task);
-std::optional<PageTask> read_task(std::istream &in);

@@ -3,10 +3,10 @@
 #include <iomanip>
 #include <ios>
 #include <ostream>
-#include <span>
 #include <string>
 
 #include "task.hpp"
+#include "worker_protocol.hpp"
 
 static void PrintTo(const ProcessingSettings &settings, std::ostream *os) {
     *os << std::boolalpha
@@ -50,7 +50,7 @@ static void PrintTo(const PageTask &task, std::ostream *os) {
     PrintTo(task.processing_settings, os);
 }
 
-TEST(Task, EncodeDecodeRoundTrip1) {
+TEST(WorkerProtocol, EncodeDecodeRoundTrip1) {
     auto task = PageTask{};
     task.source_file = "/tmp/some_dir/comic.pdf";
     task.output_dir = "/tmp/out";
@@ -82,14 +82,14 @@ TEST(Task, EncodeDecodeRoundTrip1) {
     task.processing_settings.compression_type = CompressionType::LOSSLESS;
     task.processing_settings.quality_type = QualityType::DISTANCE;
 
-    auto stream = std::istringstream(encode_task(task));
-    const auto decoded = read_task(stream);
+    auto stream = std::istringstream(worker_protocol::encode_task(task));
+    const auto decoded = worker_protocol::read_task(stream);
 
     ASSERT_TRUE(decoded.has_value());
     ASSERT_EQ(decoded.value(), task);
 }
 
-TEST(Task, EncodeDecodeRoundTrip2) {
+TEST(WorkerProtocol, EncodeDecodeRoundTrip2) {
     auto task = PageTask{};
     task.source_file = "/tmp/some_other_dir/comic.cbz";
     task.output_dir = "/tmp/out_other";
@@ -122,8 +122,8 @@ TEST(Task, EncodeDecodeRoundTrip2) {
     task.processing_settings.compression_type = CompressionType::LOSSY;
     task.processing_settings.quality_type = QualityType::QUALITY;
 
-    auto stream = std::istringstream(encode_task(task));
-    const auto decoded = read_task(stream);
+    auto stream = std::istringstream(worker_protocol::encode_task(task));
+    const auto decoded = worker_protocol::read_task(stream);
 
     ASSERT_TRUE(decoded.has_value());
     ASSERT_EQ(decoded.value(), task);

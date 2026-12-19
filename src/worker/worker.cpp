@@ -1,6 +1,7 @@
 #include "include/worker.hpp"
 #include "include/processing.hpp"
 #include "task.hpp"
+#include "worker_protocol.hpp"
 
 #include <cstddef>
 #include <exception>
@@ -37,7 +38,7 @@ int run_worker(const char *program_name) {
 
     auto img_buffer = std::vector<std::byte>{};
 
-    while (const auto task_optional = read_task(std::cin)) {
+    while (const auto task_optional = worker_protocol::read_task(std::cin)) {
         const auto &task = task_optional.value();
 
         const auto logger
@@ -70,7 +71,7 @@ int run_worker(const char *program_name) {
             return 1;
         }
 
-        std::cout << "done\n" << std::flush;
+        std::cout << worker_protocol::TASK_DONE << '\n' << std::flush;
     }
 
     // Clean up libraries.

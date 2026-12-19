@@ -1,3 +1,4 @@
+#include "include/worker_protocol.hpp"
 #include "include/task.hpp"
 
 #include <algorithm>
@@ -12,6 +13,9 @@
 #include <span>
 #include <string>
 
+namespace worker_protocol {
+
+using EncodedBytesView = std::span<const std::byte>;
 using ObjectBytesView = std::span<const std::byte>;
 using SizePrefix = std::size_t;
 
@@ -145,3 +149,5 @@ std::optional<PageTask> read_task(std::istream &in) {
     auto task = decode_task_bytes(task_bytes);
     return task;
 }
+
+} // namespace worker_protocol

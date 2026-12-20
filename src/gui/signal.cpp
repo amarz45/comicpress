@@ -44,7 +44,6 @@
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
-#include <memory>
 #include <utility>
 #include <vector>
 
@@ -681,7 +680,7 @@ void Window::on_start_button_clicked() {
 
     QCoreApplication::processEvents();
 
-    conversion_ = std::make_unique<Conversion>(
+    conversion_.emplace(
         ConversionRequest{
             .input_files = std::move(input_files),
             .output_dir = effective_output_dir().toStdString(),

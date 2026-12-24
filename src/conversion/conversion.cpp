@@ -185,9 +185,11 @@ std::queue<PageTask> Conversion::create_tasks(
         }
 
         auto task = create_task(input_file, page_num);
-        task.path_in_archive = entry->pathname();
-        task.output_base_name
-            = fs::path(task.path_in_archive).replace_extension("").string();
+        task.input_image_path_in_archive = entry->pathname();
+        task.output_image_path_prefix
+            = fs::path(task.input_image_path_in_archive)
+                  .replace_extension("")
+                  .string();
         tasks.push(std::move(task));
 
         page_num += 1;
@@ -207,9 +209,10 @@ std::queue<PageTask> Conversion::create_tasks(
 
     for (auto i = 0; i < page_count; i += 1) {
         auto task = create_task(input_file, i);
-        task.output_base_name = QString("%1")
-                                    .arg(i + 1, padding_width, 10, QChar('0'))
-                                    .toStdString();
+        task.output_image_path_prefix
+            = QString("%1")
+                  .arg(i + 1, padding_width, 10, QChar('0'))
+                  .toStdString();
         tasks.push(std::move(task));
     }
 
@@ -389,8 +392,8 @@ QProcess *Conversion::start_worker_process() {
 PageTask
 Conversion::create_task(const fs::path &source_file, int page_num) const {
     auto task = PageTask{};
-    task.source_file = source_file;
-    task.output_dir = temp_dir_ / source_file.stem();
+    task.input_file = source_file;
+    task.output_temp_image_dir = temp_dir_ / source_file.stem();
     task.page_number = page_num;
     task.processing_settings = request_.processing_settings;
     return task;
@@ -406,7 +409,7 @@ void Conversion::start_next_task(QProcess *process) {
 
     if (task.page_number == 0) {
         listener_.file_started(
-            task.source_file, files_[task.source_file].pages_total
+            task.input_file, files_[task.input_file].pages_total
         );
     }
 
@@ -419,7 +422,7 @@ void Conversion::start_next_task(QProcess *process) {
 }
 
 void Conversion::count_finished_page(const PageTask &task) {
-    const auto &source = task.source_file;
+    const auto &source = task.input_file;
     auto &file = files_[source];
     file.pages_done += 1;
     pages_done_ += 1;

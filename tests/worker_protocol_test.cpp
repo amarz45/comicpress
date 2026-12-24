@@ -41,10 +41,12 @@ static void PrintTo(const ProcessingSettings &settings, std::ostream *os) {
 }
 
 static void PrintTo(const PageTask &task, std::ostream *os) {
-    *os << "\n  source_file = " << task.source_file
-        << "\n  output_dir = " << task.output_dir
-        << "\n  output_base_name = " << std::quoted(task.output_base_name)
-        << "\n  path_in_archive = " << std::quoted(task.path_in_archive)
+    *os << "\n  input_file = " << task.input_file
+        << "\n  output_temp_image_dir = " << task.output_temp_image_dir
+        << "\n  output_image_path_prefix = "
+        << std::quoted(task.output_image_path_prefix)
+        << "\n  input_image_path_in_archive = "
+        << std::quoted(task.input_image_path_in_archive)
         << "\n  page_number = " << task.page_number
         << "\n  processing_settings:";
     PrintTo(task.processing_settings, os);
@@ -52,10 +54,10 @@ static void PrintTo(const PageTask &task, std::ostream *os) {
 
 TEST(WorkerProtocol, EncodeDecodeRoundTrip1) {
     auto task = PageTask{};
-    task.source_file = "/tmp/some_dir/comic.pdf";
-    task.output_dir = "/tmp/out";
-    task.output_base_name = "chapter 1/page_43";
-    task.path_in_archive = "chapter 1/page_43.png";
+    task.input_file = "/tmp/some_dir/comic.pdf";
+    task.output_temp_image_dir = "/tmp/out";
+    task.output_image_path_prefix = "chapter 1/page_43";
+    task.input_image_path_in_archive = "chapter 1/page_43.png";
     task.page_number = 42;
 
     task.processing_settings.image_format = ImageFormat::JPEG_XL;
@@ -91,10 +93,10 @@ TEST(WorkerProtocol, EncodeDecodeRoundTrip1) {
 
 TEST(WorkerProtocol, EncodeDecodeRoundTrip2) {
     auto task = PageTask{};
-    task.source_file = "/tmp/some_other_dir/comic.cbz";
-    task.output_dir = "/tmp/out_other";
-    task.output_base_name = "chapter 2/page_1";
-    task.path_in_archive = "chapter 2/page_1.png";
+    task.input_file = "/tmp/some_other_dir/comic.cbz";
+    task.output_temp_image_dir = "/tmp/out_other";
+    task.output_image_path_prefix = "chapter 2/page_1";
+    task.input_image_path_in_archive = "chapter 2/page_1.png";
     task.page_number = 0;
 
     task.processing_settings.image_format = ImageFormat::WEBP;

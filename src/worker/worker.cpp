@@ -46,7 +46,7 @@ int run_worker(const char *program_name) {
 
         try {
             vips::VImage img;
-            if (!task.path_in_archive.empty()) {
+            if (!task.input_image_path_in_archive.empty()) {
                 img_buffer.clear();
                 img = load_archive_image(task, img_buffer);
             }
@@ -62,7 +62,7 @@ int run_worker(const char *program_name) {
         catch (const std::exception &e) {
             logger(
                 "Worker error processing task for "
-                + task.source_file.stem().string() + ": " + e.what()
+                + task.input_file.stem().string() + ": " + e.what()
             );
 #if defined(PDF_ENABLED)
             FPDF_DestroyLibrary();

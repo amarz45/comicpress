@@ -73,7 +73,7 @@ const auto PDF_DEFAULT_RENDER_FLAGS = FPDF_ANNOT | FPDF_NO_NATIVETEXT;
 
 vips::VImage load_pdf_page(const PageTask &task) {
     const FPDF_DOCUMENT doc
-        = FPDF_LoadDocument(task.source_file.string().c_str(), nullptr);
+        = FPDF_LoadDocument(task.input_file.string().c_str(), nullptr);
     if (!doc) {
         throw std::runtime_error(
             "PDFium: Cannot open document. Error code: "
@@ -137,7 +137,7 @@ load_archive_image(const PageTask &task, std::vector<std::byte> &image_buffer) {
         std::abort();
     }
 
-    auto archive = ArchiveReader::open(task.source_file.string().c_str());
+    auto archive = ArchiveReader::open(task.input_file.string().c_str());
 
     if (!archive) {
         throw std::runtime_error(
@@ -147,18 +147,18 @@ load_archive_image(const PageTask &task, std::vector<std::byte> &image_buffer) {
 
     while (auto entry = archive->next()) {
         const auto path_name = std::string(entry->pathname());
-        if (path_name == task.path_in_archive) {
+        if (path_name == task.input_image_path_in_archive) {
             if (!entry->size_is_set()) {
                 throw std::runtime_error(
                     "LibArchive: Unknown entry size for '"
-                    + task.path_in_archive + "'"
+                    + task.input_image_path_in_archive + "'"
                 );
             }
             const auto size = entry->size();
             if (size <= 0) {
                 throw std::runtime_error(
                     "LibArchive: Invalid entry size for '"
-                    + task.path_in_archive + "'"
+                    + task.input_image_path_in_archive + "'"
                 );
             }
             image_buffer.resize(static_cast<size_t>(size));
@@ -166,7 +166,7 @@ load_archive_image(const PageTask &task, std::vector<std::byte> &image_buffer) {
                 = archive->read_data(image_buffer.data(), image_buffer.size());
             if (!bytes_read) {
                 throw std::runtime_error(
-                    "LibArchive: Read error for '" + task.path_in_archive
+                    "LibArchive: Read error for '" + task.input_image_path_in_archive
                     + "': " + bytes_read.error()
                 );
             }
@@ -177,7 +177,7 @@ load_archive_image(const PageTask &task, std::vector<std::byte> &image_buffer) {
 
     if (image_buffer.empty()) {
         throw std::runtime_error(
-            "Could not find or read '" + task.path_in_archive + "'"
+            "Could not find or read '" + task.input_image_path_in_archive + "'"
         );
     }
 
@@ -240,7 +240,7 @@ std::vector<vips::VImage> prepare_spread_pages(
 
 void process_input_page(vips::VImage img, const PageTask &task, Logger log) {
     try {
-        const auto base_path = task.output_dir / task.output_base_name;
+        const auto base_path = task.output_temp_image_dir / task.output_image_path_prefix;
         auto base_path_str = base_path.string();
         fs::create_directories(base_path.parent_path());
 
@@ -273,7 +273,7 @@ void process_input_page(vips::VImage img, const PageTask &task, Logger log) {
     }
     catch (const vips::VError &e) {
         log("  -> VIPS Error processing in-memory image "
-            + task.output_base_name + ": " + e.what());
+            + task.output_image_path_prefix + ": " + e.what());
     }
 }
 

@@ -4,6 +4,7 @@
 #include "output_formats.hpp"
 #include "task.hpp"
 
+#include <QCoreApplication>
 #include <QObject>
 #include <QProcess>
 
@@ -48,7 +49,11 @@ struct FileProgress {
 
 class Conversion {
   public:
-    Conversion(ConversionRequest request, ConversionListener &listener);
+    Conversion(
+        ConversionRequest request,
+        ConversionListener &listener,
+        QString worker_executable_path = QCoreApplication::applicationFilePath()
+    );
     ~Conversion();
 
     Conversion(const Conversion &) = delete;
@@ -92,6 +97,7 @@ class Conversion {
     bool ok_ = true;
     fs::path temp_dir_;
     fs::path output_path_;
+    QString worker_executable_path_;
 
     QObject connection_context_;
 };

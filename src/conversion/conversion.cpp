@@ -110,8 +110,13 @@ create_output_dir(const fs::path &requested_dir, auto &&logger) {
     return fail();
 }
 
-Conversion::Conversion(ConversionRequest request, ConversionListener &listener)
-    : request_(std::move(request)), listener_(listener) {
+Conversion::Conversion(
+    ConversionRequest request,
+    ConversionListener &listener,
+    QString worker_executable_path
+)
+    : request_(std::move(request)), listener_(listener),
+      worker_executable_path_(std::move(worker_executable_path)) {
 }
 
 Conversion::~Conversion() {
@@ -377,7 +382,7 @@ QProcess *Conversion::start_worker_process() {
     environment.insert("RAYON_NUM_THREADS", "1");
     process->setProcessEnvironment(environment);
 
-    process->start(QCoreApplication::applicationFilePath(), {"worker"});
+    process->start(worker_executable_path_, {"worker"});
     return process;
 }
 

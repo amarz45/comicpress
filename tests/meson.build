@@ -4,10 +4,17 @@ fake_worker = executable(
     dependencies : [io_dep]
 )
 
+# On Windows, libstdc++ keeps the terminal functions `std::println` needs in a
+# separate library.
+stdcxxexp_dep = dependency('', required : false)
+if host_machine.system() == 'windows'
+    stdcxxexp_dep = cpp.find_library('stdc++exp', required : false)
+endif
+
 conversion_test = executable(
     'conversion_test',
     'conversion_test.cpp',
-    dependencies : [conversion_dep, gtest_dep]
+    dependencies : [conversion_dep, gtest_dep, stdcxxexp_dep]
 )
 
 test(

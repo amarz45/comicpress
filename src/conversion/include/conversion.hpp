@@ -66,21 +66,24 @@ class Conversion {
     void cancel();
 
   private:
-    void enqueue_tasks(const fs::path &input_file);
+    void
+    enqueue_tasks(const fs::path &input_file, const std::string &output_name);
     std::queue<PageTask> create_tasks(
-        ArchiveReader &input_archive, const fs::path &input_file
+        ArchiveReader &input_archive, const PageTask::Document &document
     ) const;
 #if defined(PDF_ENABLED)
-    std::queue<PageTask>
-    create_tasks(FPDF_DOCUMENT input_pdf, const fs::path &input_file) const;
+    std::queue<PageTask> create_tasks(
+        FPDF_DOCUMENT input_pdf, const PageTask::Document &document
+    ) const;
 #endif
-    PageTask create_task(const fs::path &source_file, int page_num) const;
+    PageTask
+    create_task(const PageTask::Document &document, int page_num) const;
 
     QProcess *start_worker_process();
     void start_next_task(QProcess *process);
     void count_finished_page(const PageTask &task);
     void handle_worker_done_task(QProcess *process);
-    void create_archive(const fs::path &source);
+    void create_archive(const PageTask::Document &document);
     void finish();
     void stop_workers();
     void remove_temp_dir();

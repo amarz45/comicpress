@@ -55,19 +55,29 @@ static_assert(std::is_trivially_copyable_v<ProcessingSettings>);
 struct PageTask {
     bool operator==(const PageTask &) const = default;
 
-    fs::path input_file;
-    fs::path output_temp_image_dir;
-    std::string output_image_path_prefix;
-    std::string input_image_path_in_archive;
-    int page_number = -1;
+    struct Document {
+        bool operator==(const Document &) const = default;
+        fs::path input_file;
+        fs::path output_temp_image_dir;
+    };
+
+    struct Page {
+        bool operator==(const Page &) const = default;
+        std::string input_image_path_in_archive;
+        std::string output_image_path_prefix;
+        int page_number = -1;
+    };
+
     ProcessingSettings processing_settings{};
+    Document document;
+    Page page;
 };
 
 inline void for_each_task_field(auto &task, auto &&f) {
-    f(task.input_file);
-    f(task.output_temp_image_dir);
-    f(task.output_image_path_prefix);
-    f(task.input_image_path_in_archive);
-    f(task.page_number);
     f(task.processing_settings);
+    f(task.document.input_file);
+    f(task.document.output_temp_image_dir);
+    f(task.page.input_image_path_in_archive);
+    f(task.page.output_image_path_prefix);
+    f(task.page.page_number);
 }

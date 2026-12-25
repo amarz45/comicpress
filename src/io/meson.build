@@ -3,6 +3,7 @@ io_lib = static_library(
     'io',
     'archive.cpp',
     'worker_protocol.cpp',
+    'unique_names.cpp',
     dependencies : [vips_dep, libarchive_dep],
 )
 

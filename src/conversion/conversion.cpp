@@ -2,6 +2,7 @@
 #include "archive.hpp"
 #include "include/output_formats.hpp"
 #include "task.hpp"
+#include "unique_names.hpp"
 #include "worker_protocol.hpp"
 
 #include <QCoreApplication>
@@ -143,8 +144,10 @@ void Conversion::start() {
     }
     output_path_ = std::move(output_dir.value());
 
-    for (const auto &source_file : request_.input_files) {
-        enqueue_tasks(source_file);
+    const auto output_names = unique_names::for_output(request_.input_files);
+    for (auto [input_path, output_name] :
+         std::views::zip(request_.input_files, output_names)) {
+        enqueue_tasks(input_path, output_name);
     }
     if (task_queue_.empty()) {
         log_error("No pages found to process.");
@@ -175,7 +178,7 @@ void Conversion::cancel() {
 }
 
 std::queue<PageTask> Conversion::create_tasks(
-    ArchiveReader &input_archive, const fs::path &input_file
+    ArchiveReader &input_archive, const PageTask::Document &document
 ) const {
     auto tasks = std::queue<PageTask>{};
     auto page_num = 0;
@@ -184,10 +187,10 @@ std::queue<PageTask> Conversion::create_tasks(
             continue;
         }
 
-        auto task = create_task(input_file, page_num);
-        task.input_image_path_in_archive = entry->pathname();
-        task.output_image_path_prefix
-            = fs::path(task.input_image_path_in_archive)
+        auto task = create_task(document, page_num);
+        task.page.input_image_path_in_archive = entry->pathname();
+        task.page.output_image_path_prefix
+            = fs::path(task.page.input_image_path_in_archive)
                   .replace_extension("")
                   .string();
         tasks.push(std::move(task));
@@ -199,7 +202,7 @@ std::queue<PageTask> Conversion::create_tasks(
 
 #if defined(PDF_ENABLED)
 std::queue<PageTask> Conversion::create_tasks(
-    const FPDF_DOCUMENT input_pdf, const fs::path &input_file
+    const FPDF_DOCUMENT input_pdf, const PageTask::Document &document
 ) const {
     auto tasks = std::queue<PageTask>{};
 
@@ -208,8 +211,8 @@ std::queue<PageTask> Conversion::create_tasks(
         = static_cast<int>(std::to_string(page_count).size());
 
     for (auto i = 0; i < page_count; i += 1) {
-        auto task = create_task(input_file, i);
-        task.output_image_path_prefix
+        auto task = create_task(document, i);
+        task.page.output_image_path_prefix
             = QString("%1")
                   .arg(i + 1, padding_width, 10, QChar('0'))
                   .toStdString();
@@ -220,12 +223,19 @@ std::queue<PageTask> Conversion::create_tasks(
 }
 #endif
 
-void Conversion::enqueue_tasks(const fs::path &input_file) {
+void Conversion::enqueue_tasks(
+    const fs::path &input_file, const std::string &output_name
+) {
     auto extension = input_file.extension().string();
     std::ranges::transform(extension, extension.begin(), ::tolower);
 
+    const auto document = PageTask::Document{
+        .input_file = input_file,
+        .output_temp_image_dir = temp_dir_ / output_name
+    };
+
     auto ec = std::error_code{};
-    fs::create_directories(temp_dir_ / input_file.stem(), ec);
+    fs::create_directories(document.output_temp_image_dir, ec);
     if (ec) {
         const auto message = std::format(
             "Error creating temp directory for {}: {}",
@@ -256,7 +266,7 @@ void Conversion::enqueue_tasks(const fs::path &input_file) {
             return;
         }
 
-        auto tasks = create_tasks(archive.value(), input_file);
+        auto tasks = create_tasks(archive.value(), document);
         if (tasks.empty()) {
             const auto message = std::format(
                 "Archive {} contains no files.", input_file.string()
@@ -283,7 +293,7 @@ void Conversion::enqueue_tasks(const fs::path &input_file) {
             return;
         }
 
-        auto tasks = create_tasks(pdf.get(), input_file);
+        auto tasks = create_tasks(pdf.get(), document);
         if (tasks.empty()) {
             const auto message
                 = std::format("PDF {} contains no pages.", input_file.string());
@@ -389,12 +399,12 @@ QProcess *Conversion::start_worker_process() {
     return process;
 }
 
-PageTask
-Conversion::create_task(const fs::path &source_file, int page_num) const {
+PageTask Conversion::create_task(
+    const PageTask::Document &document, int page_num
+) const {
     auto task = PageTask{};
-    task.input_file = source_file;
-    task.output_temp_image_dir = temp_dir_ / source_file.stem();
-    task.page_number = page_num;
+    task.document = document;
+    task.page.page_number = page_num;
     task.processing_settings = request_.processing_settings;
     return task;
 }
@@ -407,9 +417,10 @@ void Conversion::start_next_task(QProcess *process) {
     auto task = std::move(task_queue_.front());
     task_queue_.pop();
 
-    if (task.page_number == 0) {
+    if (task.page.page_number == 0) {
         listener_.file_started(
-            task.input_file, files_[task.input_file].pages_total
+            task.document.input_file,
+            files_[task.document.input_file].pages_total
         );
     }
 
@@ -422,14 +433,14 @@ void Conversion::start_next_task(QProcess *process) {
 }
 
 void Conversion::count_finished_page(const PageTask &task) {
-    const auto &source = task.input_file;
+    const auto &source = task.document.input_file;
     auto &file = files_[source];
     file.pages_done += 1;
     pages_done_ += 1;
     listener_.page_finished(source, file.pages_done);
 
     if (file.pages_done == file.pages_total) {
-        create_archive(source);
+        create_archive(task.document);
         listener_.file_finished(source);
     }
 
@@ -458,26 +469,25 @@ void Conversion::handle_worker_done_task(QProcess *process) {
     process->closeWriteChannel();
 }
 
-void Conversion::create_archive(const fs::path &source) {
-    const auto title = source.stem();
-    const auto temp_dir = temp_dir_ / title;
-    auto output_filename = source.filename();
+void Conversion::create_archive(const PageTask::Document &document) {
+    const auto temp_dir = document.output_temp_image_dir;
+    const auto title = document.input_file.stem().generic_string();
+    auto output_filename = temp_dir.filename();
 
     try {
         if (request_.output_format == OutputFormat::EPUB) {
-            output_filename.replace_extension(".epub");
-            create_epub(
-                temp_dir, output_path_ / output_filename, title.generic_string()
-            );
+            output_filename += ".epub";
+            create_epub(temp_dir, output_path_ / output_filename, title);
         }
         else {
-            output_filename.replace_extension(".cbz");
+            output_filename += ".cbz";
             create_cbz(temp_dir, output_path_ / output_filename);
         }
     }
     catch (const NoImagesError &) {
         const auto message = std::format(
-            "Error: source '{}' does not contain any images.", source.string()
+            "Error: source '{}' does not contain any images.",
+            document.input_file.string()
         );
         log_error(message);
         return;

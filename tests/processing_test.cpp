@@ -515,8 +515,8 @@ class ProcessInputPage : public ::testing::Test {
 
     PageTask make_task() const {
         auto task = PageTask{};
-        task.output_temp_image_dir = output_dir_;
-        task.output_image_path_prefix = "page";
+        task.document.output_temp_image_dir = output_dir_;
+        task.page.output_image_path_prefix = "page";
         task.processing_settings.image_format = ImageFormat::PNG;
         return task;
     }
@@ -543,7 +543,7 @@ class ProcessInputPage : public ::testing::Test {
 
 TEST_F(ProcessInputPage, WritesToNestedPath) {
     auto task = make_task();
-    task.output_image_path_prefix = "chapter 1/page";
+    task.page.output_image_path_prefix = "chapter 1/page";
 
     process(vips::VImage::black(8, 8), task);
 

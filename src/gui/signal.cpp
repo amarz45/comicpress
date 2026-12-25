@@ -6,6 +6,7 @@
 #include "include/window_util.hpp"
 #include "output_formats.hpp"
 #include "task.hpp"
+#include "unique_names.hpp"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -44,6 +45,7 @@
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
+#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -270,19 +272,30 @@ void Window::on_add_files_clicked() {
 
     QStringList existing_paths;
     for (int i = 0; i < file_list_->count(); i += 1) {
-        if (const auto item = file_list_->item(i)) {
-            if (const auto data = item->data(Qt::UserRole); data.isValid()) {
-                existing_paths.append(data.toString());
-            }
-        }
+        const auto item = file_list_->item(i);
+        const auto data = item->data(Qt::UserRole);
+        existing_paths.append(data.toString());
     }
 
     for (const QString &file : files) {
         if (!existing_paths.contains(file)) {
-            auto item = new QListWidgetItem(QFileInfo(file).fileName());
+            const auto item = new QListWidgetItem(QFileInfo(file).fileName());
             item->setData(Qt::UserRole, file);
             file_list_->addItem(item);
         }
+    }
+
+    auto full_file_list = std::vector<fs::path>{};
+    for (int i = 0; i < file_list_->count(); i += 1) {
+        const auto item = file_list_->item(i);
+        const auto data = item->data(Qt::UserRole);
+        full_file_list.emplace_back(data.toString().toStdString());
+    }
+
+    const auto display_names = unique_names::for_display(full_file_list);
+    for (int i = 0; i < file_list_->count(); i += 1) {
+        const auto item = file_list_->item(i);
+        item->setText(QString::fromStdString(display_names[i]));
     }
 
     update_file_list_buttons();

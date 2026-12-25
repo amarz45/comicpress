@@ -1,8 +1,11 @@
 #pragma once
 
+#include "archive.hpp"
 #include "output_formats.hpp"
 #include "task.hpp"
 
+#include <QCoreApplication>
+#include <QObject>
 #include <QProcess>
 
 #include <filesystem>
@@ -10,6 +13,10 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+
+#if defined(PDF_ENABLED)
+#include <fpdfview.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -19,7 +26,7 @@ struct ConversionRequest {
     fs::path output_dir;
     OutputFormat output_format;
     ProcessingSettings processing_settings;
-    int max_workers;
+    int num_workers;
 };
 
 class ConversionListener {
@@ -42,22 +49,45 @@ struct FileProgress {
 
 class Conversion {
   public:
-    Conversion(ConversionRequest request, ConversionListener &listener);
+    Conversion(
+        ConversionRequest request,
+        ConversionListener &listener,
+        QString worker_executable_path = QCoreApplication::applicationFilePath()
+    );
     ~Conversion();
+
+    Conversion(const Conversion &) = delete;
+    Conversion &operator=(const Conversion &) = delete;
+    Conversion(Conversion &&) = delete;
+    Conversion &operator=(Conversion &&) = delete;
 
     void start();
     // Doesn't call `finished`, since the caller already knows.
     void cancel();
 
   private:
-    void discover_tasks();
-    PageTask create_task(const fs::path &source_file, int page_num);
-    void start_next_task();
-    void handle_worker_exit(QProcess *process);
-    void create_archive(const fs::path &source);
+    void
+    enqueue_tasks(const fs::path &input_file, const std::string &output_name);
+    std::queue<PageTask> create_tasks(
+        ArchiveReader &input_archive, const PageTask::Document &document
+    ) const;
+#if defined(PDF_ENABLED)
+    std::queue<PageTask> create_tasks(
+        FPDF_DOCUMENT input_pdf, const PageTask::Document &document
+    ) const;
+#endif
+    PageTask
+    create_task(const PageTask::Document &document, int page_num) const;
+
+    QProcess *start_worker_process();
+    void start_next_task(QProcess *process);
+    void count_finished_page(const PageTask &task);
+    void handle_worker_done_task(QProcess *process);
+    void create_archive(const PageTask::Document &document);
     void finish();
     void stop_workers();
     void remove_temp_dir();
+    void remove_temp_dir_silent();
     void log_error(const std::string &message);
 
     ConversionRequest request_;
@@ -70,4 +100,7 @@ class Conversion {
     bool ok_ = true;
     fs::path temp_dir_;
     fs::path output_path_;
+    QString worker_executable_path_;
+
+    QObject connection_context_;
 };

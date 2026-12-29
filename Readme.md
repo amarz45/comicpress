@@ -71,13 +71,13 @@ Now, we need to install the other dependencies.
 ##### Debian-based systems (Debian, Ubuntu, etc.)
 
 ```console
-# apt install build-essential meson ninja-build pkgconf libvips-dev qt6-base-dev libarchive-dev libgtest-dev
+# apt install build-essential meson ninja-build pkgconf libvips-dev qt6-base-dev libarchive-dev libicu-dev libgtest-dev
 ```
 
 ##### DNF-based systems (Fedora, RHEL, etc.)
 
 ```console
-# dnf install gcc-c++ meson ninja-build pkgconf-pkg-config vips-devel qt6-qtbase-devel libarchive-devel gtest-devel
+# dnf install gcc-c++ meson ninja-build pkgconf-pkg-config vips-devel qt6-qtbase-devel libarchive-devel libicu-devel gtest-devel
 ```
 
 ##### Compiling
@@ -122,6 +122,7 @@ $ pacman -S --needed git curl tar unzip \
     mingw-w64-ucrt-x86_64-qt6-base \
     mingw-w64-ucrt-x86_64-qt6-svg \
     mingw-w64-ucrt-x86_64-libarchive \
+    mingw-w64-ucrt-x86_64-icu \
     mingw-w64-ucrt-x86_64-gtest
 ```
 

@@ -28,6 +28,7 @@ test(
 tests = {
     'worker_protocol' : [io_dep],
     'processing' : [worker_dep],
+    'unique_names' : [io_dep]
 }
 
 foreach name, deps : tests

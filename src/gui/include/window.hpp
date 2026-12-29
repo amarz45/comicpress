@@ -193,7 +193,11 @@ class Window : public QMainWindow, public ConversionListener {
     QMap<QString, ArchiveJob> jobs_;
 
     void started(int pages_total) override;
-    void file_started(const fs::path &source, int pages_total) override;
+    void file_started(
+        const fs::path &source,
+        const std::string &output_filename,
+        int pages_total
+    ) override;
     void page_finished(const fs::path &source, int pages_done) override;
     void file_finished(const fs::path &source) override;
     void log(const std::string &message) override;

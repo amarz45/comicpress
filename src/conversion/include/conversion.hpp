@@ -34,7 +34,11 @@ class ConversionListener {
     virtual ~ConversionListener() = default;
 
     virtual void started(int pages_total) = 0;
-    virtual void file_started(const fs::path &source, int pages_total) = 0;
+    virtual void file_started(
+        const fs::path &source,
+        const std::string &output_filename,
+        int pages_total
+    ) = 0;
     virtual void page_finished(const fs::path &source, int pages_done) = 0;
     virtual void file_finished(const fs::path &source) = 0;
     virtual void log(const std::string &message) = 0;
@@ -42,7 +46,8 @@ class ConversionListener {
     virtual void finished(bool ok) = 0;
 };
 
-struct FileProgress {
+struct FileConversion {
+    std::string output_filename;
     int pages_total = 0;
     int pages_done = 0;
 };
@@ -94,7 +99,7 @@ class Conversion {
     ConversionListener &listener_;
     std::queue<PageTask> task_queue_;
     std::unordered_map<QProcess *, PageTask> running_tasks_;
-    std::unordered_map<fs::path, FileProgress> files_;
+    std::unordered_map<fs::path, FileConversion> files_;
     int pages_total_ = 0;
     int pages_done_ = 0;
     bool ok_ = true;

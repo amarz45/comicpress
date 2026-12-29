@@ -246,6 +246,16 @@ void Conversion::enqueue_tasks(
         return;
     }
 
+    files_[input_file].output_filename = [&] {
+        switch (request_.output_format) {
+        case OutputFormat::CBZ:
+            return output_name + ".cbz";
+        case OutputFormat::EPUB:
+            return output_name + ".epub";
+        }
+        std::abort();
+    }();
+
     const auto enqueue = [&](std::queue<PageTask> &tasks) {
         const auto page_count = static_cast<int>(tasks.size());
         files_[input_file].pages_total = page_count;
@@ -418,9 +428,9 @@ void Conversion::start_next_task(QProcess *process) {
     task_queue_.pop();
 
     if (task.page.page_number == 0) {
+        const auto &input = task.document.input_file;
         listener_.file_started(
-            task.document.input_file,
-            files_[task.document.input_file].pages_total
+            input, files_[input].output_filename, files_[input].pages_total
         );
     }
 
@@ -472,16 +482,16 @@ void Conversion::handle_worker_done_task(QProcess *process) {
 void Conversion::create_archive(const PageTask::Document &document) {
     const auto temp_dir = document.output_temp_image_dir;
     const auto title = document.input_file.stem().generic_string();
-    auto output_filename = temp_dir.filename();
+    const auto output_filename = files_[document.input_file].output_filename;
 
     try {
-        if (request_.output_format == OutputFormat::EPUB) {
-            output_filename += ".epub";
+        switch (request_.output_format) {
+        case OutputFormat::EPUB:
             create_epub(temp_dir, output_path_ / output_filename, title);
-        }
-        else {
-            output_filename += ".cbz";
+            break;
+        case OutputFormat::CBZ:
             create_cbz(temp_dir, output_path_ / output_filename);
+            break;
         }
     }
     catch (const NoImagesError &) {

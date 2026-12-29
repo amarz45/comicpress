@@ -30,10 +30,12 @@ static void PrintTo(const Started &e, std::ostream *os) {
 struct FileStarted {
     bool operator==(const FileStarted &) const = default;
     const fs::path source;
+    const std::string output_filename;
     const int pages_total;
 };
 static void PrintTo(const FileStarted &e, std::ostream *os) {
-    *os << "source: " << e.source << ", pages_total: " << e.pages_total;
+    *os << "source: " << e.source << ", output_filename: " << e.output_filename
+        << ", pages_total: " << e.pages_total;
 }
 
 struct PageFinished {
@@ -81,9 +83,17 @@ class TestConversionListener : public ConversionListener {
     void started(int pages_total) override {
         state_sequence.push_back(Started{.pages_total = pages_total});
     }
-    void file_started(const fs::path &source, int pages_total) override {
+    void file_started(
+        const fs::path &source,
+        const std::string &output_filename,
+        int pages_total
+    ) override {
         state_sequence.push_back(
-            FileStarted{.source = source, .pages_total = pages_total}
+            FileStarted{
+                .source = source,
+                .output_filename = output_filename,
+                .pages_total = pages_total
+            }
         );
     }
     void page_finished(const fs::path &source, int pages_done) override {
@@ -181,7 +191,8 @@ class ConversionTest : public testing::Test {
     // The Qt temp dir is its own stored field for life time.
     QTemporaryDir q_temp_dir_;
 
-    // Sorted since the order of the entries in an output archive is unspecified.
+    // Sorted since the order of the entries in an output archive is
+    // unspecified.
     static std::vector<std::string>
     read_archive_filenames(const fs::path &archive_path) {
         auto reader = ArchiveReader::open(archive_path.string().c_str());
@@ -217,7 +228,11 @@ TEST_F(ConversionTest, OneCbzWithOnePage) {
         listener_.state_sequence,
         (StateSequence{
             Started{.pages_total = 1},
-            FileStarted{.source = input_file, .pages_total = 1},
+            FileStarted{
+                .source = input_file,
+                .output_filename = "1.cbz",
+                .pages_total = 1
+            },
             PageFinished{.source = input_file, .pages_done = 1},
             FileFinished{.source = input_file},
             Finished{.ok = true},
@@ -277,7 +292,11 @@ TEST_F(ConversionTest, TwoWorkersAndSeveralCbzsWithSeveralPages) {
     ASSERT_EQ(
         state_sequence_map.at(input_file_1),
         (StateSequence{
-            FileStarted{.source = input_file_1, .pages_total = 2},
+            FileStarted{
+                .source = input_file_1,
+                .output_filename = "1.cbz",
+                .pages_total = 2
+            },
             PageFinished{.source = input_file_1, .pages_done = 1},
             PageFinished{.source = input_file_1, .pages_done = 2},
             FileFinished{.source = input_file_1},
@@ -287,7 +306,11 @@ TEST_F(ConversionTest, TwoWorkersAndSeveralCbzsWithSeveralPages) {
     ASSERT_EQ(
         state_sequence_map.at(input_file_2),
         (StateSequence{
-            FileStarted{.source = input_file_2, .pages_total = 3},
+            FileStarted{
+                .source = input_file_2,
+                .output_filename = "2.cbz",
+                .pages_total = 3
+            },
             PageFinished{.source = input_file_2, .pages_done = 1},
             PageFinished{.source = input_file_2, .pages_done = 2},
             PageFinished{.source = input_file_2, .pages_done = 3},
@@ -326,7 +349,11 @@ TEST_F(ConversionTest, FailedToStartProcessStopsConversion) {
         listener_.state_sequence,
         (StateSequence{
             Started{.pages_total = 5},
-            FileStarted{.source = input_file_1, .pages_total = 2},
+            FileStarted{
+                .source = input_file_1,
+                .output_filename = "1.cbz",
+                .pages_total = 2
+            },
             Finished{.ok = false},
         })
     );
@@ -351,7 +378,11 @@ TEST_F(ConversionTest, WorkerCrashSkipsPageAndStartsNewWorker) {
         listener_.state_sequence,
         (StateSequence{
             Started{.pages_total = 2},
-            FileStarted{.source = input_file, .pages_total = 2},
+            FileStarted{
+                .source = input_file,
+                .output_filename = "1.cbz",
+                .pages_total = 2
+            },
             PageFinished{.source = input_file, .pages_done = 1},
             PageFinished{.source = input_file, .pages_done = 2},
             FileFinished{.source = input_file},

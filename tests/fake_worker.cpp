@@ -25,6 +25,7 @@ int main(int, char **) {
         fs::create_directories(task.document.output_temp_image_dir);
         auto file
             = std::ofstream(base_path.string() + fake_worker::OUTPUT_EXTENSION);
+        file.close();
         std::cout << worker_protocol::TASK_DONE << '\n' << std::flush;
     }
 

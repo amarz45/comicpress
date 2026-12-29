@@ -43,6 +43,7 @@
 #include <chrono>
 #include <filesystem>
 #include <optional>
+#include <utility>
 
 namespace fs = std::filesystem;
 
@@ -402,7 +403,7 @@ void Window::file_started(const fs::path &source, int pages_total) {
     file_timer.start_time = ms;
     file_timer.last_eta_time = ms;
     file_timer.images_since_last_eta = 0;
-    job.timer = file_timer;
+    job.timer = std::move(file_timer);
 }
 
 void Window::log(const std::string &message) {

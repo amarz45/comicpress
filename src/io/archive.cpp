@@ -165,9 +165,12 @@ void ArchiveWriter::add_file(const char *filename, const fs::path &path) {
     auto buffer = std::array<char, 8192>{};
     while (stream.good()) {
         stream.read(buffer.data(), sizeof(buffer));
-        archive_write_data(
+        const auto written = archive_write_data(
             archive_.get(), buffer.data(), static_cast<size_t>(stream.gcount())
         );
+        if (written == ARCHIVE_FATAL) {
+            throw ArchiveError();
+        }
     }
 }
 

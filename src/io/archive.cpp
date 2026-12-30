@@ -48,9 +48,15 @@ ArchiveReader::open(const fs::path &path) {
 
     archive_read_support_filter_all(archive.get());
     archive_read_support_format_all(archive.get());
-    const auto filename = path.string();
+
+#if defined(_WIN32)
     const auto archive_open
-        = archive_read_open_filename(archive.get(), filename.c_str(), 10240);
+        = archive_read_open_filename_w(archive.get(), path.c_str(), 10240);
+#else
+    const auto archive_open
+        = archive_read_open_filename(archive.get(), path.c_str(), 10240);
+#endif
+
     if (archive_open != ARCHIVE_OK) {
         const auto *const error = archive_error_string(archive.get());
         return std::unexpected(error ? error : "");
@@ -117,9 +123,16 @@ ArchiveWriter::ArchiveWriter(fs::path path)
         throw std::bad_alloc();
     }
     archive_write_set_format_zip(archive_.get());
-    const auto filename = path_.string();
-    if (archive_write_open_filename(archive_.get(), filename.c_str())
-        != ARCHIVE_OK) {
+
+#if defined(_WIN32)
+    const auto archive_open
+        = archive_write_open_filename_w(archive_.get(), path_.c_str());
+#else
+    const auto archive_open
+        = archive_write_open_filename(archive_.get(), path_.c_str());
+#endif
+
+    if (archive_open != ARCHIVE_OK) {
         const auto *const error = archive_error_string(archive_.get());
         const auto message = std::string(error ? error : "");
         throw std::runtime_error(message);

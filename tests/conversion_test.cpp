@@ -245,10 +245,14 @@ TEST_F(ConversionTest, OneCbzWithOnePage) {
 }
 
 TEST_F(ConversionTest, TwoWorkersAndSeveralCbzsWithSeveralPages) {
-    const auto input_file_1 = input_dir_ / "1.cbz";
+    // The files have the same name, with a dot that isn't part of the
+    // extension.
+    fs::create_directory(input_dir_ / "a");
+    const auto input_file_1 = input_dir_ / "a" / "Vol.1.cbz";
     create_archive(input_file_1, {"1.png", "2.png"});
 
-    const auto input_file_2 = input_dir_ / "2.cbz";
+    fs::create_directory(input_dir_ / "b");
+    const auto input_file_2 = input_dir_ / "b" / "Vol.1.cbz";
     create_archive(input_file_2, {"1.jxl", "2.webp", "3.jpg"});
 
     auto request = ConversionRequest{
@@ -294,7 +298,7 @@ TEST_F(ConversionTest, TwoWorkersAndSeveralCbzsWithSeveralPages) {
         (StateSequence{
             FileStarted{
                 .source = input_file_1,
-                .output_filename = "1.cbz",
+                .output_filename = "a_Vol.1.cbz",
                 .pages_total = 2
             },
             PageFinished{.source = input_file_1, .pages_done = 1},
@@ -308,7 +312,7 @@ TEST_F(ConversionTest, TwoWorkersAndSeveralCbzsWithSeveralPages) {
         (StateSequence{
             FileStarted{
                 .source = input_file_2,
-                .output_filename = "2.cbz",
+                .output_filename = "b_Vol.1.cbz",
                 .pages_total = 3
             },
             PageFinished{.source = input_file_2, .pages_done = 1},
@@ -323,8 +327,9 @@ TEST_F(ConversionTest, TwoWorkersAndSeveralCbzsWithSeveralPages) {
     ASSERT_EQ(
         read_output_archives(),
         (OutputArchives{
-            {"1.cbz", {output_page("1"), output_page("2")}},
-            {"2.cbz", {output_page("1"), output_page("2"), output_page("3")}},
+            {"a_Vol.1.cbz", {output_page("1"), output_page("2")}},
+            {"b_Vol.1.cbz",
+             {output_page("1"), output_page("2"), output_page("3")}},
         })
     );
 }
@@ -361,12 +366,12 @@ TEST_F(ConversionTest, FailedToStartProcessStopsConversion) {
     ASSERT_EQ(read_output_archives(), OutputArchives{});
 }
 
-TEST_F(ConversionTest, WorkerCrashSkipsPageAndStartsNewWorker) {
+TEST_F(ConversionTest, MissingFileAndWorkerCrashAreSkipped) {
     const auto input_file = input_dir_ / "1.cbz";
     create_archive(input_file, {fake_worker::CRASH_PAGE, "2.png"});
 
     auto request = ConversionRequest{
-        .input_files = {input_file},
+        .input_files = {input_dir_ / "missing.cbz", input_file},
         .output_dir = output_dir_,
         .output_format = OutputFormat::CBZ,
         .processing_settings = ProcessingSettings{},
@@ -389,8 +394,41 @@ TEST_F(ConversionTest, WorkerCrashSkipsPageAndStartsNewWorker) {
             Finished{.ok = false},
         })
     );
-    ASSERT_EQ(listener_.log_messages.size(), 1);
+    ASSERT_EQ(listener_.log_messages.size(), 2);
     ASSERT_EQ(
         read_output_archives(), (OutputArchives{{"1.cbz", {output_page("2")}}})
     );
+}
+
+TEST_F(ConversionTest, EveryPageCrashingLeavesNoArchive) {
+    const auto input_file = input_dir_ / "1.cbz";
+    create_archive(input_file, {fake_worker::CRASH_PAGE});
+
+    run_conversion({
+        .input_files = {input_file},
+        .output_dir = output_dir_,
+        .output_format = OutputFormat::CBZ,
+        .processing_settings = ProcessingSettings{},
+        .num_workers = 1,
+    });
+
+    ASSERT_EQ(listener_.state_sequence.back(), State{Finished{.ok = false}});
+    ASSERT_EQ(listener_.log_messages.size(), 2);
+    ASSERT_EQ(read_output_archives(), OutputArchives{});
+}
+
+TEST_F(ConversionTest, NoPagesFinishesWithoutStarting) {
+    const auto empty_file = input_dir_ / "empty.cbz";
+    create_archive(empty_file, {});
+
+    run_conversion({
+        .input_files = {input_dir_ / "missing.cbz", empty_file},
+        .output_dir = output_dir_,
+        .output_format = OutputFormat::CBZ,
+        .processing_settings = ProcessingSettings{},
+        .num_workers = 1,
+    });
+
+    ASSERT_EQ(listener_.state_sequence, StateSequence{Finished{.ok = false}});
+    ASSERT_EQ(listener_.log_messages.size(), 3);
 }

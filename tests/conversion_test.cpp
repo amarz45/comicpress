@@ -142,7 +142,7 @@ class ConversionTest : public testing::Test {
     static void create_archive(
         const fs::path &archive_path, const std::vector<const char *> &filenames
     ) {
-        auto writer = ArchiveWriter(archive_path.string().c_str());
+        auto writer = ArchiveWriter(archive_path);
         for (const auto &f : filenames) {
             writer.add_file(f, std::string{});
         }
@@ -195,7 +195,7 @@ class ConversionTest : public testing::Test {
     // unspecified.
     static std::vector<std::string>
     read_archive_filenames(const fs::path &archive_path) {
-        auto reader = ArchiveReader::open(archive_path.string().c_str());
+        auto reader = ArchiveReader::open(archive_path);
         if (!reader) {
             ADD_FAILURE() << "Failed to open " << archive_path << ": "
                           << reader.error();

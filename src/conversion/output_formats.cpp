@@ -370,12 +370,12 @@ void create_epub(
     const fs::path &output_path,
     const std::string &title
 ) {
-    auto archive = ArchiveWriter(output_path.string().c_str());
-
     auto epub_images = collect_epub_images(image_dir);
     if (epub_images.empty()) {
         throw NoImagesError();
     }
+
+    auto archive = ArchiveWriter(output_path);
 
     archive.set_compression_store();
     archive.add_file("mimetype", create_epub_mimetype());
@@ -472,13 +472,13 @@ void create_epub(
 }
 
 void create_cbz(const fs::path &image_dir, const fs::path &output_path) {
-    auto archive = ArchiveWriter(output_path.string().c_str());
-    archive.set_compression_store();
-
     const auto cbz_images = collect_cbz_images(image_dir);
     if (cbz_images.empty()) {
         throw NoImagesError();
     }
+
+    auto archive = ArchiveWriter(output_path);
+    archive.set_compression_store();
 
     for (const auto &image_path_rel : cbz_images) {
         const auto image_path_abs = image_dir / image_path_rel;

@@ -267,7 +267,7 @@ void Conversion::enqueue_tasks(
     };
 
     if (extension == ".cbz" || extension == ".cbr") {
-        auto archive = ArchiveReader::open(input_file.string().c_str());
+        auto archive = ArchiveReader::open(input_file);
         if (!archive) {
             const auto message = std::format(
                 "Error: failed to read archive '{}'.", input_file.string()

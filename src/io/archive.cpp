@@ -15,6 +15,8 @@
 
 #include "include/archive.hpp"
 
+namespace fs = std::filesystem;
+
 EntryView::EntryView(struct archive_entry *entry) : entry_(entry) {
 }
 
@@ -38,7 +40,7 @@ ArchiveReader::ArchiveReader(Archive &&other) : archive_(std::move(other)) {
 }
 
 std::expected<ArchiveReader, std::string>
-ArchiveReader::open(const char *filename) {
+ArchiveReader::open(const fs::path &path) {
     auto archive = Archive{archive_read_new()};
     if (!archive) {
         throw std::bad_alloc();
@@ -46,8 +48,9 @@ ArchiveReader::open(const char *filename) {
 
     archive_read_support_filter_all(archive.get());
     archive_read_support_format_all(archive.get());
+    const auto filename = path.string();
     const auto archive_open
-        = archive_read_open_filename(archive.get(), filename, 10240);
+        = archive_read_open_filename(archive.get(), filename.c_str(), 10240);
     if (archive_open != ARCHIVE_OK) {
         const auto *const error = archive_error_string(archive.get());
         return std::unexpected(error ? error : "");
@@ -89,6 +92,14 @@ struct EntryDeleter {
 } // namespace
 using Entry = std::unique_ptr<struct archive_entry, EntryDeleter>;
 
+ArchiveWriter::~ArchiveWriter() {
+    archive_.reset();
+    auto ec = std::error_code{};
+    if (!ok_) {
+        fs::remove(path_, ec);
+    }
+}
+
 void ArchiveWriter::write_header(const char *filename, la_int64_t size) {
     const auto entry = Entry{archive_entry_new()};
     archive_entry_set_pathname(entry.get(), filename);
@@ -100,13 +111,15 @@ void ArchiveWriter::write_header(const char *filename, la_int64_t size) {
     }
 }
 
-ArchiveWriter::ArchiveWriter(const char *filename)
-    : archive_(archive_write_new()) {
+ArchiveWriter::ArchiveWriter(fs::path path)
+    : archive_(archive_write_new()), path_(std::move(path)) {
     if (!archive_) {
         throw std::bad_alloc();
     }
     archive_write_set_format_zip(archive_.get());
-    if (archive_write_open_filename(archive_.get(), filename) != ARCHIVE_OK) {
+    const auto filename = path_.string();
+    if (archive_write_open_filename(archive_.get(), filename.c_str())
+        != ARCHIVE_OK) {
         const auto *const error = archive_error_string(archive_.get());
         const auto message = std::string(error ? error : "");
         throw std::runtime_error(message);
@@ -149,4 +162,5 @@ void ArchiveWriter::close() {
     if (archive_write_close(archive_.get()) == ARCHIVE_FATAL) {
         throw ArchiveError();
     }
+    ok_ = true;
 }

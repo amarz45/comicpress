@@ -2,6 +2,7 @@
 #include <archive_entry.h>
 #include <array>
 #include <cstddef>
+#include <cstdlib>
 #include <expected>
 #include <filesystem>
 #include <fstream>
@@ -17,6 +18,8 @@
 
 namespace fs = std::filesystem;
 
+static constexpr auto UTF8_OPTION = "hdrcharset=UTF-8";
+
 EntryView::EntryView(struct archive_entry *entry) : entry_(entry) {
 }
 
@@ -25,7 +28,12 @@ bool EntryView::is_regular_file() {
 }
 
 auto EntryView::pathname() -> const char * {
-    return archive_entry_pathname(entry_);
+    // Get the path name as UTF-8 text.
+    const auto *ptr = archive_entry_pathname_utf8(entry_);
+    if (ptr != nullptr) {
+        return ptr;
+    }
+    std::abort();
 }
 
 bool EntryView::size_is_set() {
@@ -48,6 +56,9 @@ ArchiveReader::open(const fs::path &path) {
 
     archive_read_support_filter_all(archive.get());
     archive_read_support_format_all(archive.get());
+
+    // Interpret unmarked bytes as UTF-8.
+    archive_read_set_options(archive.get(), UTF8_OPTION);
 
 #if defined(_WIN32)
     const auto archive_open
@@ -108,7 +119,7 @@ ArchiveWriter::~ArchiveWriter() {
 
 void ArchiveWriter::write_header(const char *filename, la_int64_t size) {
     const auto entry = Entry{archive_entry_new()};
-    archive_entry_set_pathname(entry.get(), filename);
+    archive_entry_set_pathname_utf8(entry.get(), filename);
     archive_entry_set_size(entry.get(), size);
     archive_entry_set_filetype(entry.get(), AE_IFREG);
     archive_entry_set_perm(entry.get(), 0644);
@@ -123,6 +134,9 @@ ArchiveWriter::ArchiveWriter(fs::path path)
         throw std::bad_alloc();
     }
     archive_write_set_format_zip(archive_.get());
+
+    // Write the bytes as UTF-8.
+    archive_write_set_options(archive_.get(), UTF8_OPTION);
 
 #if defined(_WIN32)
     const auto archive_open

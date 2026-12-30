@@ -9,6 +9,17 @@ project(
 
 cpp = meson.get_compiler('cpp')
 
+# The code relies on `std::filesystem::path::string()` returning UTF-8. On
+# Windows, only libstdc++ does that.
+if host_machine.system() == 'windows'
+    if cpp.get_define('__GLIBCXX__', prefix: '#include <string>') == ''
+        error(
+            'Building on Windows requires libstdc++. Use the MSYS2 UCRT64 '
+            + 'environment, as described in the Readme.',
+        )
+    endif
+endif
+
 if get_option('buildtype') == 'release'
     add_project_arguments('-flto', language: 'cpp')
     add_project_link_arguments('-flto', language: 'cpp')

@@ -320,8 +320,8 @@ struct EpubImage {
 } // namespace
 
 // Returns paths relative to `dir`, in page order. Recursive because
-// `output_base_name` carries the source archive’s directory structure, so pages
-// can sit in subdirectories rather than flat in the `image_dir`.
+// `output_image_path_prefix` carries the source archive’s directory structure,
+// so pages can sit in subdirectories rather than flat in the `image_dir`.
 static std::vector<EpubImage> collect_epub_images(const fs::path &dir) {
     auto image_paths = std::vector<EpubImage>{};
     for (const auto &entry : fs::recursive_directory_iterator(dir)) {

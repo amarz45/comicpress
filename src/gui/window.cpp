@@ -2,7 +2,6 @@
 #include "include/display_presets.hpp"
 #include "include/options.hpp"
 #include "include/window_util.hpp"
-#include "output_formats.hpp"
 #include "task.hpp"
 
 #include <QAbstractItemView>
@@ -43,6 +42,7 @@
 #include <chrono>
 #include <filesystem>
 #include <optional>
+#include <utility>
 
 namespace fs = std::filesystem;
 
@@ -341,11 +341,10 @@ void Window::add_display_presets_widget() {
     options_.settings_layout->addRow(label, options_.display_preset_button);
 }
 
-void Window::file_started(const fs::path &source, int pages_total) {
+void Window::file_started(
+    const fs::path &source, const std::string &output_filename, int pages_total
+) {
     const auto source_qstr = QString::fromStdString(source.string());
-
-    const auto output_format
-        = options_.output_format_combo_box->currentData().value<OutputFormat>();
 
     progress_bars_group_->setVisible(true);
 
@@ -353,13 +352,7 @@ void Window::file_started(const fs::path &source, int pages_total) {
     const auto vbox = new QVBoxLayout(widget);
     vbox->setContentsMargins(5, 2, 5, 2);
 
-    auto filename = QFileInfo(source_qstr).completeBaseName();
-    if (output_format == OutputFormat::EPUB) {
-        filename += ".epub";
-    }
-    else if (output_format == OutputFormat::CBZ) {
-        filename += ".cbz";
-    }
+    const auto filename = QString::fromStdString(output_filename);
 
     const auto progress_layout = new QHBoxLayout();
     const auto label = new QLabel("<code>" + filename + "</code>");
@@ -402,7 +395,7 @@ void Window::file_started(const fs::path &source, int pages_total) {
     file_timer.start_time = ms;
     file_timer.last_eta_time = ms;
     file_timer.images_since_last_eta = 0;
-    job.timer = file_timer;
+    job.timer = std::move(file_timer);
 }
 
 void Window::log(const std::string &message) {

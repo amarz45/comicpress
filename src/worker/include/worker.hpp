@@ -1,3 +1,3 @@
 #pragma once
 
-int worker_main(int argc, char **argv);
+int run_worker(const char *program_name);

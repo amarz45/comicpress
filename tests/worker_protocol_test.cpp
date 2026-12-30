@@ -4,9 +4,9 @@
 #include <ios>
 #include <ostream>
 #include <string>
-#include <vector>
 
 #include "task.hpp"
+#include "worker_protocol.hpp"
 
 static void PrintTo(const ProcessingSettings &settings, std::ostream *os) {
     *os << std::boolalpha
@@ -41,30 +41,24 @@ static void PrintTo(const ProcessingSettings &settings, std::ostream *os) {
 }
 
 static void PrintTo(const PageTask &task, std::ostream *os) {
-    *os << "\n  source_file = " << task.source_file
-        << "\n  output_dir = " << task.output_dir
-        << "\n  output_base_name = " << std::quoted(task.output_base_name)
-        << "\n  path_in_archive = " << std::quoted(task.path_in_archive)
-        << "\n  page_number = " << task.page_number
+    *os << "\n  input_file = " << task.document.input_file
+        << "\n  output_temp_image_dir = " << task.document.output_temp_image_dir
+        << "\n  output_image_path_prefix = "
+        << std::quoted(task.page.output_image_path_prefix)
+        << "\n  input_image_path_in_archive = "
+        << std::quoted(task.page.input_image_path_in_archive)
+        << "\n  page_number = " << task.page.page_number
         << "\n  processing_settings:";
     PrintTo(task.processing_settings, os);
 }
 
-static std::vector<const char *> as_argv(const std::vector<std::string> &args) {
-    auto argv = std::vector<const char *>{};
-    for (const auto &arg : args) {
-        argv.push_back(arg.c_str());
-    }
-    return argv;
-}
-
-TEST(Task, EncodeDecodeRoundTrip1) {
+TEST(WorkerProtocol, EncodeDecodeRoundTrip1) {
     auto task = PageTask{};
-    task.source_file = "/tmp/some_dir/comic.pdf";
-    task.output_dir = "/tmp/out";
-    task.output_base_name = "chapter 1/page_43";
-    task.path_in_archive = "chapter 1/page_43.png";
-    task.page_number = 42;
+    task.document.input_file = "/tmp/some_dir/comic.pdf";
+    task.document.output_temp_image_dir = "/tmp/out";
+    task.page.output_image_path_prefix = "chapter 1/page_43";
+    task.page.input_image_path_in_archive = "chapter 1/page_43.png";
+    task.page.page_number = 42;
 
     task.processing_settings.image_format = ImageFormat::JPEG_XL;
     task.processing_settings.dither = 1.0;
@@ -76,7 +70,8 @@ TEST(Task, EncodeDecodeRoundTrip1) {
     task.processing_settings.page_height = 1920;
     task.processing_settings.bit_depth = BitDepth::FOUR;
     task.processing_settings.compression_effort = 6;
-    task.processing_settings.double_page_spread_action = DoublePageSpreadActions::ROTATE;
+    task.processing_settings.double_page_spread_action
+        = DoublePageSpreadActions::ROTATE;
     task.processing_settings.reading_direction = ReadingDirection::RTL;
     task.processing_settings.rotation_direction = RotationDirection::CLOCKWISE;
     task.processing_settings.page_resampler = VIPS_KERNEL_MKS2021;
@@ -89,19 +84,20 @@ TEST(Task, EncodeDecodeRoundTrip1) {
     task.processing_settings.compression_type = CompressionType::LOSSLESS;
     task.processing_settings.quality_type = QualityType::DISTANCE;
 
-    const auto encoded = encode_task(task);
-    const auto decoded = decode_task(as_argv(encoded));
+    auto stream = std::istringstream(worker_protocol::encode_task(task));
+    const auto decoded = worker_protocol::read_task(stream);
 
-    EXPECT_EQ(decoded, task);
+    ASSERT_TRUE(decoded.has_value());
+    ASSERT_EQ(decoded.value(), task);
 }
 
-TEST(Task, EncodeDecodeRoundTrip2) {
+TEST(WorkerProtocol, EncodeDecodeRoundTrip2) {
     auto task = PageTask{};
-    task.source_file = "/tmp/some_other_dir/comic.cbz";
-    task.output_dir = "/tmp/out_other";
-    task.output_base_name = "chapter 2/page_1";
-    task.path_in_archive = "chapter 2/page_1.png";
-    task.page_number = 0;
+    task.document.input_file = "/tmp/some_other_dir/comic.cbz";
+    task.document.output_temp_image_dir = "/tmp/out_other";
+    task.page.output_image_path_prefix = "chapter 2/page_1";
+    task.page.input_image_path_in_archive = "chapter 2/page_1.png";
+    task.page.page_number = 0;
 
     task.processing_settings.image_format = ImageFormat::WEBP;
     task.processing_settings.dither = 0.0;
@@ -113,9 +109,11 @@ TEST(Task, EncodeDecodeRoundTrip2) {
     task.processing_settings.page_height = 1000;
     task.processing_settings.bit_depth = BitDepth::EIGHT;
     task.processing_settings.compression_effort = 3;
-    task.processing_settings.double_page_spread_action = DoublePageSpreadActions::BOTH;
+    task.processing_settings.double_page_spread_action
+        = DoublePageSpreadActions::BOTH;
     task.processing_settings.reading_direction = ReadingDirection::LTR;
-    task.processing_settings.rotation_direction = RotationDirection::COUNTERCLOCKWISE;
+    task.processing_settings.rotation_direction
+        = RotationDirection::COUNTERCLOCKWISE;
     task.processing_settings.page_resampler = VIPS_KERNEL_LANCZOS3;
     task.processing_settings.convert_pages_to_greyscale = false;
     task.processing_settings.remove_spine = true;
@@ -126,8 +124,9 @@ TEST(Task, EncodeDecodeRoundTrip2) {
     task.processing_settings.compression_type = CompressionType::LOSSY;
     task.processing_settings.quality_type = QualityType::QUALITY;
 
-    const auto encoded = encode_task(task);
-    const auto decoded = decode_task(as_argv(encoded));
+    auto stream = std::istringstream(worker_protocol::encode_task(task));
+    const auto decoded = worker_protocol::read_task(stream);
 
-    EXPECT_EQ(decoded, task);
+    ASSERT_TRUE(decoded.has_value());
+    ASSERT_EQ(decoded.value(), task);
 }

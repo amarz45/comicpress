@@ -1,6 +1,7 @@
 #pragma once
 
 #include "task.hpp"
+#include <cstddef>
 #include <functional>
 #include <string>
 #include <vector>
@@ -11,7 +12,8 @@ using Logger = const std::function<void(const std::string &)> &;
 #if defined(PDF_ENABLED)
 vips::VImage load_pdf_page(const PageTask &task);
 #endif
-vips::VImage load_archive_image(const PageTask &task);
+vips::VImage
+load_archive_image(const PageTask &task, std::vector<std::byte> &image_buffer);
 
 void process_input_page(vips::VImage img, const PageTask &task, Logger log);
 

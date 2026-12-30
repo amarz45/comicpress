@@ -8,6 +8,8 @@
 
 #include <vips/vips8>
 
+#include <string_view>
+
 #if defined(PDF_ENABLED)
 #include <fpdfview.h>
 #endif
@@ -29,8 +31,9 @@ static void request_shutdown() {
 #endif
 
 int main(int argc, char **argv) {
-    if (argc > 1) {
-        return worker_main(argc, argv);
+    if (argc > 1 && std::string_view(argv[1]) == "worker") {
+        const auto program_name = argv[0];
+        return run_worker(program_name);
     }
 
     // libvips is needed to get the page dimensions for EPUBs.

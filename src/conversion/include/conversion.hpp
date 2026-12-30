@@ -82,7 +82,7 @@ class Conversion {
     ) const;
 #endif
     PageTask
-    create_task(const PageTask::Document &document, int page_num) const;
+    create_task(const PageTask::Document &document, int input_index) const;
 
     QProcess *start_worker_process();
     void start_next_task(QProcess *process);

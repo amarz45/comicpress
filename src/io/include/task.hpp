@@ -65,7 +65,7 @@ struct PageTask {
         bool operator==(const Page &) const = default;
         std::string input_image_path_in_archive;
         std::string output_image_path_prefix;
-        int page_number = -1;
+        int input_index = -1;
     };
 
     ProcessingSettings processing_settings{};
@@ -79,5 +79,5 @@ inline void for_each_task_field(auto &task, auto &&f) {
     f(task.document.output_temp_image_dir);
     f(task.page.input_image_path_in_archive);
     f(task.page.output_image_path_prefix);
-    f(task.page.page_number);
+    f(task.page.input_index);
 }

@@ -47,7 +47,7 @@ static void PrintTo(const PageTask &task, std::ostream *os) {
         << std::quoted(task.page.output_image_path_prefix)
         << "\n  input_image_path_in_archive = "
         << std::quoted(task.page.input_image_path_in_archive)
-        << "\n  page_number = " << task.page.page_number
+        << "\n  input_index = " << task.page.input_index
         << "\n  processing_settings:";
     PrintTo(task.processing_settings, os);
 }
@@ -58,7 +58,7 @@ TEST(WorkerProtocol, EncodeDecodeRoundTrip1) {
     task.document.output_temp_image_dir = "/tmp/out";
     task.page.output_image_path_prefix = "chapter 1/page_43";
     task.page.input_image_path_in_archive = "chapter 1/page_43.png";
-    task.page.page_number = 42;
+    task.page.input_index = 42;
 
     task.processing_settings.image_format = ImageFormat::JPEG_XL;
     task.processing_settings.dither = 1.0;
@@ -97,7 +97,7 @@ TEST(WorkerProtocol, EncodeDecodeRoundTrip2) {
     task.document.output_temp_image_dir = "/tmp/out_other";
     task.page.output_image_path_prefix = "chapter 2/page_1";
     task.page.input_image_path_in_archive = "chapter 2/page_1.png";
-    task.page.page_number = 0;
+    task.page.input_index = 0;
 
     task.processing_settings.image_format = ImageFormat::WEBP;
     task.processing_settings.dither = 0.0;

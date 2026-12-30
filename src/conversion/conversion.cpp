@@ -181,13 +181,13 @@ std::queue<PageTask> Conversion::create_tasks(
     ArchiveReader &input_archive, const PageTask::Document &document
 ) const {
     auto tasks = std::queue<PageTask>{};
-    auto page_num = 0;
+    auto input_index = 0;
     while (auto entry = input_archive.next()) {
         if (!entry->is_regular_file()) {
             continue;
         }
 
-        auto task = create_task(document, page_num);
+        auto task = create_task(document, input_index);
         task.page.input_image_path_in_archive = entry->pathname();
         task.page.output_image_path_prefix
             = fs::path(task.page.input_image_path_in_archive)
@@ -195,7 +195,7 @@ std::queue<PageTask> Conversion::create_tasks(
                   .string();
         tasks.push(std::move(task));
 
-        page_num += 1;
+        input_index += 1;
     }
     return tasks;
 }
@@ -410,11 +410,11 @@ QProcess *Conversion::start_worker_process() {
 }
 
 PageTask Conversion::create_task(
-    const PageTask::Document &document, int page_num
+    const PageTask::Document &document, int input_index
 ) const {
     auto task = PageTask{};
     task.document = document;
-    task.page.page_number = page_num;
+    task.page.input_index = input_index;
     task.processing_settings = request_.processing_settings;
     return task;
 }
@@ -427,7 +427,7 @@ void Conversion::start_next_task(QProcess *process) {
     auto task = std::move(task_queue_.front());
     task_queue_.pop();
 
-    if (task.page.page_number == 0) {
+    if (task.page.input_index == 0) {
         const auto &input = task.document.input_file;
         listener_.file_started(
             input, files_[input].output_filename, files_[input].pages_total

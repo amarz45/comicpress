@@ -39,14 +39,14 @@ static void save_image(
 #if defined(PDF_ENABLED)
 static vips::VImage get_vips_img_from_pdf_page(
     FPDF_PAGE page,
-    int page_number,
+    int input_index,
     int colour_mode,
     int bands,
     double ppi,
     int render_flags
 );
 
-static bool is_preview_greyscale(FPDF_PAGE page, int page_number);
+static bool is_preview_greyscale(FPDF_PAGE page, int input_index);
 #endif
 
 static bool
@@ -81,12 +81,12 @@ vips::VImage load_pdf_page(const PageTask &task) {
         );
     }
 
-    const FPDF_PAGE page = FPDF_LoadPage(doc, task.page.page_number);
+    const FPDF_PAGE page = FPDF_LoadPage(doc, task.page.input_index);
     if (!page) {
         FPDF_CloseDocument(doc);
         throw std::runtime_error(
             "PDFium: Failed to load page "
-            + std::to_string(task.page.page_number)
+            + std::to_string(task.page.input_index)
         );
     }
 
@@ -96,7 +96,7 @@ vips::VImage load_pdf_page(const PageTask &task) {
         auto render_page_greyscale = false;
         if (task.processing_settings.convert_pages_to_greyscale) {
             render_page_greyscale
-                = is_preview_greyscale(page, task.page.page_number);
+                = is_preview_greyscale(page, task.page.input_index);
         }
 
         auto colour_mode = FPDFBitmap_BGR;
@@ -112,7 +112,7 @@ vips::VImage load_pdf_page(const PageTask &task) {
 
         auto img = get_vips_img_from_pdf_page(
             page,
-            task.page.page_number,
+            task.page.input_index,
             colour_mode,
             bands,
             task.processing_settings.pdf_pixel_density,
@@ -430,7 +430,7 @@ void save_image(
 #if defined(PDF_ENABLED)
 vips::VImage get_vips_img_from_pdf_page(
     FPDF_PAGE page,
-    int page_number,
+    int input_index,
     int colour_mode,
     int bands,
     double ppi,
@@ -450,7 +450,7 @@ vips::VImage get_vips_img_from_pdf_page(
     if (!buf) {
         throw std::runtime_error(
             "PDFium: Failed to allocate bitmap buffer for page "
-            + std::to_string(page_number)
+            + std::to_string(input_index)
         );
     }
 
@@ -460,7 +460,7 @@ vips::VImage get_vips_img_from_pdf_page(
         free(buf);
         throw std::runtime_error(
             "PDFium: Failed to create bitmap for page "
-            + std::to_string(page_number)
+            + std::to_string(input_index)
         );
     }
 
@@ -565,12 +565,12 @@ vips::VImage remove_uniform_middle_columns(const vips::VImage &img) {
 }
 
 #if defined(PDF_ENABLED)
-bool is_preview_greyscale(FPDF_PAGE page, int page_number) {
+bool is_preview_greyscale(FPDF_PAGE page, int input_index) {
     const auto render_flags
         = PDF_DEFAULT_RENDER_FLAGS | FPDF_RENDER_NO_SMOOTHTEXT
         | FPDF_RENDER_NO_SMOOTHIMAGE | FPDF_RENDER_NO_SMOOTHPATH;
     const auto preview_img = get_vips_img_from_pdf_page(
-        page, page_number, FPDFBitmap_BGR, 3, 10.0, render_flags
+        page, input_index, FPDFBitmap_BGR, 3, 10.0, render_flags
     );
     return is_greyscale(preview_img, 20, 1);
 }

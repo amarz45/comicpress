@@ -43,7 +43,7 @@ class ArchiveReader {
 
   public:
     [[nodiscard]] static std::expected<ArchiveReader, std::string>
-    open(const char *filename);
+    open(const fs::path &path);
 
     [[nodiscard]] std::optional<EntryView> next();
 
@@ -61,11 +61,18 @@ class ArchiveWriter {
     };
 
     std::unique_ptr<struct archive, ArchiveDeleter> archive_;
+    fs::path path_;
+    bool ok_ = false;
 
     void write_header(const char *filename, la_int64_t size);
 
   public:
-    explicit ArchiveWriter(const char *filename);
+    explicit ArchiveWriter(fs::path path);
+    ~ArchiveWriter();
+    ArchiveWriter(const ArchiveWriter &) = delete;
+    ArchiveWriter &operator=(const ArchiveWriter &) = delete;
+    ArchiveWriter(ArchiveWriter &&) = delete;
+    ArchiveWriter &operator=(ArchiveWriter &&) = delete;
 
     void add_file(const char *filename, const std::string &file_contents);
     void add_file(const char *filename, const fs::path &path);

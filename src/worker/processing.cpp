@@ -138,8 +138,7 @@ load_archive_image(const PageTask &task, std::vector<std::byte> &image_buffer) {
         std::abort();
     }
 
-    auto archive
-        = ArchiveReader::open(task.document.input_file.string().c_str());
+    auto archive = ArchiveReader::open(task.document.input_file);
 
     if (!archive) {
         throw std::runtime_error(

@@ -15,6 +15,8 @@
 
 #include "include/archive.hpp"
 
+namespace fs = std::filesystem;
+
 EntryView::EntryView(struct archive_entry *entry) : entry_(entry) {
 }
 
@@ -38,7 +40,7 @@ ArchiveReader::ArchiveReader(Archive &&other) : archive_(std::move(other)) {
 }
 
 std::expected<ArchiveReader, std::string>
-ArchiveReader::open(const char *filename) {
+ArchiveReader::open(const fs::path &path) {
     auto archive = Archive{archive_read_new()};
     if (!archive) {
         throw std::bad_alloc();
@@ -46,8 +48,15 @@ ArchiveReader::open(const char *filename) {
 
     archive_read_support_filter_all(archive.get());
     archive_read_support_format_all(archive.get());
+
+#if defined(_WIN32)
     const auto archive_open
-        = archive_read_open_filename(archive.get(), filename, 10240);
+        = archive_read_open_filename_w(archive.get(), path.c_str(), 10240);
+#else
+    const auto archive_open
+        = archive_read_open_filename(archive.get(), path.c_str(), 10240);
+#endif
+
     if (archive_open != ARCHIVE_OK) {
         const auto *const error = archive_error_string(archive.get());
         return std::unexpected(error ? error : "");
@@ -89,6 +98,14 @@ struct EntryDeleter {
 } // namespace
 using Entry = std::unique_ptr<struct archive_entry, EntryDeleter>;
 
+ArchiveWriter::~ArchiveWriter() {
+    archive_.reset();
+    auto ec = std::error_code{};
+    if (!ok_) {
+        fs::remove(path_, ec);
+    }
+}
+
 void ArchiveWriter::write_header(const char *filename, la_int64_t size) {
     const auto entry = Entry{archive_entry_new()};
     archive_entry_set_pathname(entry.get(), filename);
@@ -100,13 +117,22 @@ void ArchiveWriter::write_header(const char *filename, la_int64_t size) {
     }
 }
 
-ArchiveWriter::ArchiveWriter(const char *filename)
-    : archive_(archive_write_new()) {
+ArchiveWriter::ArchiveWriter(fs::path path)
+    : archive_(archive_write_new()), path_(std::move(path)) {
     if (!archive_) {
         throw std::bad_alloc();
     }
     archive_write_set_format_zip(archive_.get());
-    if (archive_write_open_filename(archive_.get(), filename) != ARCHIVE_OK) {
+
+#if defined(_WIN32)
+    const auto archive_open
+        = archive_write_open_filename_w(archive_.get(), path_.c_str());
+#else
+    const auto archive_open
+        = archive_write_open_filename(archive_.get(), path_.c_str());
+#endif
+
+    if (archive_open != ARCHIVE_OK) {
         const auto *const error = archive_error_string(archive_.get());
         const auto message = std::string(error ? error : "");
         throw std::runtime_error(message);
@@ -139,9 +165,12 @@ void ArchiveWriter::add_file(const char *filename, const fs::path &path) {
     auto buffer = std::array<char, 8192>{};
     while (stream.good()) {
         stream.read(buffer.data(), sizeof(buffer));
-        archive_write_data(
+        const auto written = archive_write_data(
             archive_.get(), buffer.data(), static_cast<size_t>(stream.gcount())
         );
+        if (written == ARCHIVE_FATAL) {
+            throw ArchiveError();
+        }
     }
 }
 
@@ -149,4 +178,5 @@ void ArchiveWriter::close() {
     if (archive_write_close(archive_.get()) == ARCHIVE_FATAL) {
         throw ArchiveError();
     }
+    ok_ = true;
 }

@@ -258,7 +258,7 @@ static std::string create_epub_page_xhtml(
     w.writeStartElement("div");
     w.writeAttribute("class", "page");
     w.writeEmptyElement("img");
-    w.writeAttribute("src", "../images/" + image_path.string());
+    w.writeAttribute("src", "../images/" + image_path.generic_string());
     w.writeAttribute("alt", "Page " + std::to_string(page_num));
     w.writeEndElement(); // div
     w.writeEndElement(); // body

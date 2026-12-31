@@ -7,7 +7,11 @@
 #include <QtEnvironmentVariables>
 #include <algorithm>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
+#include <ios>
+#include <iterator>
 #include <map>
 #include <print>
 #include <string>
@@ -124,6 +128,11 @@ static std::string output_page(const std::string &base_name) {
     return base_name + fake_worker::OUTPUT_EXTENSION;
 }
 
+static std::string read_file(const fs::path &path) {
+    auto stream = std::ifstream(path, std::ios::binary);
+    return {std::istreambuf_iterator(stream), {}};
+}
+
 class ConversionTest : public testing::Test {
   protected:
     fs::path temp_dir_;
@@ -203,8 +212,12 @@ class ConversionTest : public testing::Test {
         }
 
         auto filenames = std::vector<std::string>{};
-        while (auto entry = reader->next()) {
-            filenames.emplace_back(entry->pathname());
+        while (true) {
+            auto [entry, status] = reader->next();
+            if (status == ArchiveReadStatus::Eof) {
+                break;
+            }
+            filenames.emplace_back(entry.pathname());
         }
         std::ranges::sort(filenames);
         return filenames;
@@ -431,4 +444,58 @@ TEST_F(ConversionTest, NoPagesFinishesWithoutStarting) {
 
     ASSERT_EQ(listener_.state_sequence, StateSequence{Finished{.ok = false}});
     ASSERT_EQ(listener_.log_messages.size(), 3);
+}
+
+TEST_F(ConversionTest, PageWithInvalidUtf8NameIsSkipped) {
+    const auto input_file = input_dir_ / "1.cbz";
+    create_archive(input_file, {"1.png", "XX.png", "3.png"});
+
+    // Replace every copy of the placeholder with a Shift-JIS character of the
+    // same size.
+    auto bytes = read_file(input_file);
+    for (auto i = bytes.find("XX"); i != std::string::npos;
+         i = bytes.find("XX")) {
+        bytes.replace(i, 2, "\x95\x5c");
+    }
+    std::ofstream(input_file, std::ios::binary) << bytes;
+
+    run_conversion({
+        .input_files = {input_file},
+        .output_dir = output_dir_,
+        .output_format = OutputFormat::CBZ,
+        .processing_settings = ProcessingSettings{},
+        .num_workers = 1,
+    });
+
+    ASSERT_EQ(listener_.state_sequence.back(), State{Finished{.ok = false}});
+    ASSERT_EQ(listener_.log_messages.size(), 1);
+    ASSERT_EQ(
+        read_output_archives(),
+        (OutputArchives{{"1.cbz", {output_page("1"), output_page("2")}}})
+    );
+}
+
+TEST_F(ConversionTest, TruncatedArchiveKeepsEarlierPages) {
+    const auto input_file = input_dir_ / "1.cbz";
+    create_archive(input_file, {"1.png", "2.png", "3.png"});
+
+    // Cut the file off inside the third page's header.
+    const auto cut_position = read_file(input_file).find("3.png");
+    ASSERT_NE(cut_position, std::string::npos);
+    fs::resize_file(input_file, cut_position);
+
+    run_conversion({
+        .input_files = {input_file},
+        .output_dir = output_dir_,
+        .output_format = OutputFormat::CBZ,
+        .processing_settings = ProcessingSettings{},
+        .num_workers = 1,
+    });
+
+    ASSERT_EQ(listener_.state_sequence.back(), State{Finished{.ok = false}});
+    ASSERT_EQ(listener_.log_messages.size(), 1);
+    ASSERT_EQ(
+        read_output_archives(),
+        (OutputArchives{{"1.cbz", {output_page("1"), output_page("2")}}})
+    );
 }

@@ -181,17 +181,59 @@ void Conversion::cancel() {
 
 std::queue<PageTask> Conversion::create_tasks(
     ArchiveReader &input_archive, const PageTask::Document &document
-) const {
+) {
     auto tasks = std::queue<PageTask>{};
 
     auto input_image_paths = std::vector<fs::path>{};
-    while (auto entry = input_archive.next()) {
-        if (!entry->is_regular_file()) {
+    while (true) {
+        auto [entry, status] = input_archive.next();
+        switch (status) {
+        case ArchiveReadStatus::Warn:
+        case ArchiveReadStatus::Ok:
+            break;
+        case ArchiveReadStatus::Eof:
+            goto done_loop;
+        case ArchiveReadStatus::Failed:
+        case ArchiveReadStatus::Retry:
+            log_error(
+                std::format(
+                    "Error: skipped a file inside '{}' because its header "
+                    "couldn't be read.",
+                    document.input_file.string()
+                )
+            );
+            continue;
+        case ArchiveReadStatus::Fatal:
+            log_error(
+                std::format(
+                    "Error: couldn't read '{}' to the end. The pages after the "
+                    "unreadable part will be missing from the output.",
+                    document.input_file.string()
+                )
+            );
+            goto done_loop;
+        }
+
+        if (!entry.is_regular_file()) {
             continue;
         }
-        input_image_paths.emplace_back(entry->pathname());
+
+        const auto *const path_name = entry.pathname();
+        if (path_name == nullptr) {
+            log_error(
+                std::format(
+                    "Error: skipped a page in '{}' because its filename isn't "
+                    "valid UTF-8.",
+                    document.input_file.string()
+                )
+            );
+            continue;
+        }
+
+        input_image_paths.emplace_back(path_name);
     }
 
+done_loop:
     reading_order::sort(input_image_paths);
 
     const auto page_count = input_image_paths.size();

@@ -9,9 +9,9 @@
 #include <ios>
 #include <memory>
 #include <new>
-#include <optional>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 
 #include "include/archive.hpp"
@@ -29,11 +29,7 @@ bool EntryView::is_regular_file() {
 
 auto EntryView::pathname() -> const char * {
     // Get the path name as UTF-8 text.
-    const auto *ptr = archive_entry_pathname_utf8(entry_);
-    if (ptr != nullptr) {
-        return ptr;
-    }
-    std::abort();
+    return archive_entry_pathname_utf8(entry_);
 }
 
 bool EntryView::size_is_set() {
@@ -75,12 +71,10 @@ ArchiveReader::open(const fs::path &path) {
     return ArchiveReader(std::move(archive));
 }
 
-std::optional<EntryView> ArchiveReader::next() {
+std::tuple<EntryView, ArchiveReadStatus> ArchiveReader::next() {
     struct archive_entry *entry;
-    if (archive_read_next_header(archive_.get(), &entry) == ARCHIVE_OK) {
-        return EntryView(entry);
-    }
-    return std::nullopt;
+    const auto status = archive_read_next_header(archive_.get(), &entry);
+    return {EntryView(entry), static_cast<ArchiveReadStatus>(status)};
 }
 
 std::expected<size_t, std::string>

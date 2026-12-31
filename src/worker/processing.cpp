@@ -146,16 +146,29 @@ load_archive_image(const PageTask &task, std::vector<std::byte> &image_buffer) {
         );
     }
 
-    while (auto entry = archive->next()) {
-        const auto path_name = std::string(entry->pathname());
+    while (true) {
+        auto [entry, status] = archive->next();
+        if (status == ArchiveReadStatus::Eof
+            || status == ArchiveReadStatus::Fatal) {
+            break;
+        }
+        if (status != ArchiveReadStatus::Ok
+            && status != ArchiveReadStatus::Warn) {
+            continue;
+        }
+        const auto *const path_name = entry.pathname();
+        if (path_name == nullptr) {
+            continue;
+        }
+
         if (path_name == task.page.input_image_path_in_archive) {
-            if (!entry->size_is_set()) {
+            if (!entry.size_is_set()) {
                 throw std::runtime_error(
                     "LibArchive: Unknown entry size for '"
                     + task.page.input_image_path_in_archive + "'"
                 );
             }
-            const auto size = entry->size();
+            const auto size = entry.size();
             if (size <= 0) {
                 throw std::runtime_error(
                     "LibArchive: Invalid entry size for '"

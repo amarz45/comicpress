@@ -75,7 +75,7 @@ class Conversion {
     enqueue_tasks(const fs::path &input_file, const std::string &output_name);
     std::queue<PageTask> create_tasks(
         ArchiveReader &input_archive, const PageTask::Document &document
-    ) const;
+    );
 #if defined(PDF_ENABLED)
     std::queue<PageTask> create_tasks(
         FPDF_DOCUMENT input_pdf, const PageTask::Document &document

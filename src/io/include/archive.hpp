@@ -6,15 +6,24 @@
 #include <expected>
 #include <filesystem>
 #include <memory>
-#include <optional>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 
 namespace fs = std::filesystem;
 
 struct ArchiveError : std::runtime_error {
     ArchiveError() : std::runtime_error("archive error") {
     }
+};
+
+enum class ArchiveReadStatus : int {
+    Ok = ARCHIVE_OK,
+    Eof = ARCHIVE_EOF,
+    Retry = ARCHIVE_RETRY,
+    Warn = ARCHIVE_WARN,
+    Failed = ARCHIVE_FAILED,
+    Fatal = ARCHIVE_FATAL,
 };
 
 class EntryView {
@@ -45,7 +54,7 @@ class ArchiveReader {
     [[nodiscard]] static std::expected<ArchiveReader, std::string>
     open(const fs::path &path);
 
-    [[nodiscard]] std::optional<EntryView> next();
+    [[nodiscard]] std::tuple<EntryView, ArchiveReadStatus> next();
 
     [[nodiscard]] std::expected<size_t, std::string>
     read_data(void *data, size_t size);

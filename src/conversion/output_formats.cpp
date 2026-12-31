@@ -4,10 +4,8 @@
 #include <QAnyStringView>
 #include <QBuffer>
 #include <QByteArray>
-#include <QCollator>
 #include <QDateTime>
 #include <QIODevice>
-#include <QLocale>
 #include <QString>
 #include <QUuid>
 #include <QXmlStreamWriter>
@@ -46,20 +44,6 @@ static std::string create_epub_container_xml() {
 
     w.writeEndDocument();
     return out.toStdString();
-}
-
-// Constructing a QCollator builds locale tables, so keep one around rather than
-// paying for it on every comparison. Pinned to the en_US locale so page order
-// doesn’t shift with the user’s system locale.
-static QCollator &filename_collator() {
-    static auto collator = [] {
-        auto collator
-            = QCollator(QLocale(QLocale::English, QLocale::UnitedStates));
-        collator.setNumericMode(true);
-        collator.setCaseSensitivity(Qt::CaseInsensitive);
-        return collator;
-    }();
-    return collator;
 }
 
 static char to_lower_ascii(char c) {
@@ -287,9 +271,8 @@ struct EpubImage {
 };
 } // namespace
 
-// Returns paths relative to `dir`, in page order. Recursive because
-// `output_image_path_prefix` carries the source archive’s directory structure,
-// so pages can sit in subdirectories rather than flat in the `image_dir`.
+// Precondition: the files in `dir` are named such that lexicographical sorting
+// gives the intended order.
 static std::vector<EpubImage> collect_epub_images(const fs::path &dir) {
     auto image_paths = std::vector<EpubImage>{};
     for (const auto &entry : fs::recursive_directory_iterator(dir)) {
@@ -302,26 +285,12 @@ static std::vector<EpubImage> collect_epub_images(const fs::path &dir) {
              .media_type = std::move(media_type)}
         );
     }
-
-    std::ranges::sort(image_paths, [](const EpubImage &a, const EpubImage &b) {
-        const auto a_path = a.path.generic_string();
-        const auto b_path = b.path.generic_string();
-        const auto cmp = filename_collator().compare(
-            QString::fromStdString(a_path), QString::fromStdString(b_path)
-        );
-
-        if (cmp != 0) {
-            return cmp < 0;
-        }
-        // If case-insensitive comparison ties (e.g., `page1.png` and
-        // `Page1.png` tie), fall back to standard string comparison as a
-        // tie-breaker.
-        return a_path < b_path;
-    });
-
+    std::ranges::sort(image_paths, {}, &EpubImage::path);
     return image_paths;
 }
 
+// Precondition: the files in `dir` are named such that lexicographical sorting
+// gives the intended order.
 static std::vector<fs::path> collect_cbz_images(const fs::path &dir) {
     auto image_paths = std::vector<fs::path>{};
     for (const auto &entry : fs::recursive_directory_iterator(dir)) {
@@ -330,6 +299,7 @@ static std::vector<fs::path> collect_cbz_images(const fs::path &dir) {
             image_paths.push_back(fs::relative(entry.path(), dir));
         }
     }
+    std::ranges::sort(image_paths);
     return image_paths;
 }
 

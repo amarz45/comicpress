@@ -1,6 +1,7 @@
 #include "include/conversion.hpp"
 #include "archive.hpp"
 #include "include/output_formats.hpp"
+#include "reading_order.hpp"
 #include "task.hpp"
 #include "unique_names.hpp"
 #include "worker_protocol.hpp"
@@ -36,6 +37,7 @@
 #include <optional>
 #include <ranges>
 #include <sstream>
+#include <vector>
 
 static fs::path generate_temp_dir_path() {
     const auto now_duration_nanos
@@ -181,22 +183,33 @@ std::queue<PageTask> Conversion::create_tasks(
     ArchiveReader &input_archive, const PageTask::Document &document
 ) const {
     auto tasks = std::queue<PageTask>{};
-    auto input_index = 0;
+
+    auto input_image_paths = std::vector<fs::path>{};
     while (auto entry = input_archive.next()) {
         if (!entry->is_regular_file()) {
             continue;
         }
+        input_image_paths.emplace_back(entry->pathname());
+    }
 
+    reading_order::sort(input_image_paths);
+
+    const auto page_count = input_image_paths.size();
+    const auto padding_width = std::to_string(page_count).size();
+
+    auto input_index = 0;
+    for (const auto &input_image_path : input_image_paths) {
         auto task = create_task(document, input_index);
-        task.page.input_image_path_in_archive = entry->pathname();
-        task.page.output_image_path_prefix
-            = fs::path(task.page.input_image_path_in_archive)
-                  .replace_extension("")
-                  .string();
-        tasks.push(std::move(task));
+        task.page.input_image_path_in_archive = input_image_path.string();
 
+        const auto page = input_index + 1;
+        task.page.output_image_path_prefix
+            = std::format("{:0{}}", page, padding_width);
+
+        tasks.push(std::move(task));
         input_index += 1;
     }
+
     return tasks;
 }
 
@@ -207,15 +220,12 @@ std::queue<PageTask> Conversion::create_tasks(
     auto tasks = std::queue<PageTask>{};
 
     const auto page_count = FPDF_GetPageCount(input_pdf);
-    const auto padding_width
-        = static_cast<int>(std::to_string(page_count).size());
+    const auto padding_width = std::to_string(page_count).size();
 
     for (auto i = 0; i < page_count; i += 1) {
         auto task = create_task(document, i);
         task.page.output_image_path_prefix
-            = QString("%1")
-                  .arg(i + 1, padding_width, 10, QChar('0'))
-                  .toStdString();
+            = std::format("{:0{}}", i + 1, padding_width);
         tasks.push(std::move(task));
     }
 

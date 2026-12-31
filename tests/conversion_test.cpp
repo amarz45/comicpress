@@ -396,7 +396,7 @@ TEST_F(ConversionTest, MissingFileAndWorkerCrashAreSkipped) {
     );
     ASSERT_EQ(listener_.log_messages.size(), 2);
     ASSERT_EQ(
-        read_output_archives(), (OutputArchives{{"1.cbz", {output_page("2")}}})
+        read_output_archives(), (OutputArchives{{"1.cbz", {output_page("1")}}})
     );
 }
 

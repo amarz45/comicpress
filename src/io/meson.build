@@ -4,7 +4,8 @@ io_lib = static_library(
     'archive.cpp',
     'worker_protocol.cpp',
     'unique_names.cpp',
-    dependencies : [vips_dep, libarchive_dep, icu_dep],
+    'reading_order.cpp',
+    dependencies : [vips_dep, libarchive_dep, icu_dep, qt6_core_dep],
 )
 
 io_dep = declare_dependency(

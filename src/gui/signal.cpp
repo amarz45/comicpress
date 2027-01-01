@@ -325,11 +325,10 @@ void Window::on_clear_all_clicked() {
 
 void Window::on_browse_output_clicked() {
     // Start where the user already is, or in Documents the first time.
-    const QString start_dir = output_dir_field_->text().isEmpty()
-                                ? QStandardPaths::writableLocation(
-                                      QStandardPaths::DocumentsLocation
-                                  )
-                                : output_dir_field_->text();
+    const QString start_dir
+        = output_dir_field_->text().isEmpty()
+            ? QStandardPaths::writableLocation(QStandardPaths::HomeLocation)
+            : output_dir_field_->text();
 
     const QString dir
         = choose_directory(this, tr("Select output folder"), start_dir);
@@ -382,7 +381,7 @@ bool Window::ensure_output_dir() {
     const QString dir = choose_directory(
         this,
         tr("Choose an output folder"),
-        QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
+        QStandardPaths::writableLocation(QStandardPaths::HomeLocation)
     );
 
     if (dir.isEmpty()) {

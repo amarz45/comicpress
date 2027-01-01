@@ -164,6 +164,9 @@ class Window : public QMainWindow, public ConversionListener {
     // Flatpak); empty until the user picks one, while output_dir_field shows
     // its host path.
     QString output_dir_io_path_;
+    // Folder the input file chooser opens in: the last one files were added
+    // from. Empty until then.
+    QString input_dir_;
     QPushButton *browse_output_button_;
 
     void set_output_dir(const QString &io_path);

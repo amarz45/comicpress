@@ -45,7 +45,6 @@
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
-#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -255,20 +254,33 @@ void Window::connect_signals() {
 }
 
 void Window::on_add_files_clicked() {
-    const auto files = QFileDialog::getOpenFileNames(
-        this,
-        "Select input files",
-        "",
+    const auto start_dir
+        = input_dir_.isEmpty()
+            ? QStandardPaths::writableLocation(QStandardPaths::HomeLocation)
+            : input_dir_;
+
+    auto dialog = QFileDialog(this, "Select input files");
+    dialog.setFileMode(QFileDialog::ExistingFiles);
+    dialog.setNameFilter(
 #if defined(PDF_ENABLED)
         "Supported files (*.pdf *.cbz *.cbr)"
 #else
         "Supported files (*.cbz *.cbr)"
 #endif
     );
+    dialog.setDirectoryUrl(QUrl::fromLocalFile(start_dir));
 
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+
+    const auto files = dialog.selectedFiles();
     if (files.isEmpty()) {
         return;
     }
+
+    const auto first_file = resolve_host_path(files.constFirst());
+    input_dir_ = QFileInfo(first_file).absolutePath();
 
     QStringList existing_paths;
     for (int i = 0; i < file_list_->count(); i += 1) {

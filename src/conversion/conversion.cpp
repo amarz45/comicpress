@@ -538,9 +538,13 @@ void Conversion::create_archive(const PageTask::Document &document) {
 
     try {
         switch (request_.output_format) {
-        case OutputFormat::EPUB:
-            create_epub(temp_dir, output_path_ / output_filename, title);
+        case OutputFormat::EPUB: {
+            const auto reading_direction
+                = request_.processing_settings.reading_direction;
+            const auto output_path = output_path_ / output_filename;
+            create_epub(temp_dir, output_path, title, reading_direction);
             break;
+        }
         case OutputFormat::CBZ:
             create_cbz(temp_dir, output_path_ / output_filename);
             break;

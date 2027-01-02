@@ -1,5 +1,6 @@
 #pragma once
 
+#include "task.hpp"
 #include <cstdint>
 #include <filesystem>
 #include <stdexcept>
@@ -17,7 +18,8 @@ struct NoImagesError : std::runtime_error {
 void create_epub(
     const fs::path &image_dir,
     const fs::path &output_path,
-    const std::string &title
+    const std::string &title,
+    ReadingDirection reading_direction
 );
 
 void create_cbz(const fs::path &image_dir, const fs::path &output_path);

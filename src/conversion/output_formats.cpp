@@ -1,5 +1,6 @@
 #include "include/output_formats.hpp"
 #include "archive.hpp"
+#include "task.hpp"
 
 #include <QAnyStringView>
 #include <QBuffer>
@@ -14,8 +15,10 @@
 #include <vips/vips8>
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 namespace fs = std::filesystem;
@@ -306,7 +309,8 @@ static std::vector<fs::path> collect_cbz_images(const fs::path &dir) {
 void create_epub(
     const fs::path &image_dir,
     const fs::path &output_path,
-    const std::string &title
+    const std::string &title,
+    ReadingDirection reading_direction
 ) {
     auto epub_images = collect_epub_images(image_dir);
     if (epub_images.empty()) {
@@ -395,6 +399,20 @@ void create_epub(
     content_opf_writer.writeEndElement(); // manifest
 
     content_opf_writer.writeStartElement("spine");
+
+    const auto reading_direction_str = [&] -> std::string_view {
+        switch (reading_direction) {
+        case ReadingDirection::LTR:
+            return "ltr";
+        case ReadingDirection::RTL:
+            return "rtl";
+        }
+        std::abort();
+    }();
+    content_opf_writer.writeAttribute(
+        "page-progression-direction", reading_direction_str
+    );
+
     for (const auto &page_id : page_ids) {
         content_opf_writer.writeEmptyElement("itemref");
         content_opf_writer.writeAttribute("idref", page_id);

@@ -148,6 +148,8 @@ modules:
       - --buildtype=release
       - -Dtests=disabled
     sources:
+      # Only what the build needs. For releases, update-flathub.sh replaces these
+      # sources with the release tag, so this module must stay last.
       - type: dir
         path: ../../../src
         dest: src
